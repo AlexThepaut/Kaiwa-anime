@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kaiwa Anime</title>
+</head>
+<body>
+  <section id="accueil">
+    <header>
+      <h1><img src="/assets/logo.svg" alt="" width="44" height="44">Kaiwa Anime</h1>
+      <div class="actions">
+        <button id="ajouter-dossier" class="principal" type="button">Ajouter un dossier</button>
+        <button id="ouvrir-video" type="button">Ouvrir une vidéo</button>
+      </div>
+    </header>
+    <p id="message-accueil" role="status"></p>
+    <div id="series"></div>
+  </section>
+
+  <section id="lecteur" hidden>
+    <div id="colonne">
+      <div id="cadre">
+        <video id="video" preload="metadata"></video>
+
+        <div id="haut" class="voile">
+          <button id="retour" type="button" title="Retour aux épisodes">←</button>
+          <span id="titre"></span>
+          <button id="btn-phrase" type="button" title="Analyser la phrase (G)">Analyser la phrase</button>
+          <button id="btn-repliques" type="button" title="Liste des répliques (T)">Répliques</button>
+          <button id="btn-reglages" type="button" aria-expanded="false">Réglages</button>
+        </div>
+
+        <p id="message" role="status"></p>
+        <div id="sous-titre" lang="ja"></div>
+
+        <div id="bas" class="voile">
+          <input id="barre" type="range" min="0" max="0" step="0.1" value="0" aria-label="Position">
+          <div class="rangee">
+            <button id="prec" type="button" title="Réplique précédente (←)">⏮</button>
+            <button id="lecture" type="button" title="Lecture / pause (espace)">▶</button>
+            <button id="suiv" type="button" title="Réplique suivante (→)">⏭</button>
+            <button id="revoir" type="button" title="Réécouter la réplique (R)">↻</button>
+            <span id="temps">0:00 / 0:00</span>
+            <span class="ressort"></span>
+            <button id="mode-pause" type="button" aria-pressed="false" title="Pause après chaque réplique (P)">Pause par réplique</button>
+            <button id="mode-masque" type="button" aria-pressed="false" title="Masquer les sous-titres (M), V pour voir">Masquer le texte</button>
+            <input id="volume" type="range" min="0" max="1" step="0.05" value="1" aria-label="Volume">
+            <button id="plein" type="button" title="Plein écran (F)">⛶</button>
+          </div>
+        </div>
+
+        <div id="reglages" hidden>
+          <label>Sous-titres
+            <select id="choix-st"></select>
+          </label>
+          <button id="ouvrir-st" type="button">Choisir un autre fichier</button>
+          <label>Taille du texte
+            <input id="taille" type="range" min="0.7" max="1.6" step="0.1" value="1">
+          </label>
+          <fieldset>
+            <legend>Calage : <output id="decalage">0,0 s</output></legend>
+            <button id="caler" type="button">Une réplique commence maintenant</button>
+            <div class="rangee">
+              <button id="plus-tot" type="button">0,5 s plus tôt</button>
+              <button id="plus-tard" type="button">0,5 s plus tard</button>
+              <button id="sans-decalage" type="button">Zéro</button>
+            </div>
+          </fieldset>
+        </div>
+
+        <div id="fiche" hidden></div>
+      </div>
+      <div id="phrase" hidden></div>
+    </div>
+    <aside id="repliques" hidden></aside>
+  </section>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

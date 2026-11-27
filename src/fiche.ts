@@ -1,0 +1,75 @@
+import { invoke } from '@tauri-apps/api/core';
+import { el } from './outils';
+import type { Entree, Mot, Resultat, Sens } from './types';
+
+const NATURES: Record<string, string> = {
+  名詞: 'nom', 動詞: 'verbe', 形容詞: 'adjectif en い', 副詞: 'adverbe', 助詞: 'particule', 助動詞: 'auxiliaire',
+  感動詞: 'interjection', 連体詞: 'déterminant', 接続詞: 'conjonction', 接頭詞: 'préfixe',
+};
+
+function liste(sens: Sens[]) {
+  const ol = el('ol');
+  for (const s of sens.slice(0, 4)) ol.append(el('li', s.gloss.slice(0, 4).join(', ')));
+  return ol;
+}
+
+function article(entree: Entree) {
+  const a = el('article');
+  const titre = el('h4', entree.kanji[0] ?? entree.kana[0]);
+  titre.lang = 'ja';
+  if (entree.kanji.length) titre.append(el('small', entree.kana.slice(0, 2).join('・')));
+  a.append(titre);
+  if (entree.fr.length) {
+    a.append(liste(entree.fr));
+  } else {
+    a.append(el('p', 'En anglais (pas de sens français) :', 'note'));
+    const en = liste(entree.en);
+    en.lang = 'en';
+    a.append(en);
+  }
+  return a;
+}
+
+let demande = 0;
+
+/** Remplit la fiche d'un mot. `place` est rappelé après chaque ajout pour la repositionner. */
+export async function remplirFiche(fiche: HTMLElement, mot: Mot, fermer: () => void, place: () => void) {
+  const numero = ++demande;
+  const base = mot.suru ? `${mot.base}する` : mot.base;
+
+  const tete = el('div', '', 'tete');
+  const titre = el('div');
+  const h = el('h3', mot.texte);
+  h.lang = 'ja';
+  titre.append(h);
+  if (mot.lecture && mot.lecture !== mot.texte) titre.append(el('p', mot.lecture, 'lecture'));
+  const croix = el('button', '×');
+  croix.type = 'button';
+  croix.title = 'Fermer (Échap)';
+  croix.addEventListener('click', fermer);
+  tete.append(titre, croix);
+
+  const nature = NATURES[mot.nature] ?? mot.nature;
+  fiche.replaceChildren(tete, el('p', base !== mot.texte ? `${nature} · forme du dictionnaire : ${base}` : nature, 'forme'));
+  fiche.scrollTop = 0;
+  fiche.hidden = false;
+  place();
+
+  try {
+    // La lecture IPADIC porte sur la forme conjuguée : elle ne sert à classer que si le mot ne l'est pas.
+    const lecture = mot.base === mot.texte ? mot.lecture : '';
+    let resultat = await invoke<Resultat>('chercher', { forme: mot.base, nature: mot.nature, lecture });
+    if (!resultat.entrees.length && mot.base !== mot.texte) {
+      resultat = await invoke<Resultat>('chercher', { forme: mot.texte, nature: mot.nature, lecture: mot.lecture });
+    }
+    if (numero !== demande) return;
+    const { entrees, potentielDe } = resultat;
+    if (potentielDe) fiche.append(el('p', `Forme potentielle (« pouvoir ») de ${potentielDe}`, 'forme'));
+    if (entrees.length) fiche.append(...entrees.map(article));
+    else fiche.append(el('p', 'Absent du dictionnaire (nom propre, onomatopée ou découpage imparfait).', 'note'));
+  } catch (e) {
+    if (numero === demande) fiche.append(el('p', String(e), 'note'));
+  }
+  fiche.append(el('footer', 'JMdict © EDRDG, CC BY-SA 4.0'));
+  place();
+}
