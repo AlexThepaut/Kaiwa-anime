@@ -1,7 +1,7 @@
 //! Ce que l'utilisateur connaît d'après Kaiwa : cartes, mots des leçons commencées, kanji validés.
 //! Lecture seule : rien ici ne modifie Kaiwa.
 
-use crate::analyse::{a_un_kanji, en_hiragana, est_kanji, Mot};
+use crate::analyse::{a_un_kanji, en_hiragana, est_kanji, Analyseur, Mot};
 use crate::dictionnaire::{sans_potentiel, Dictionnaire};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,6 +14,24 @@ pub struct Carte {
     pub reading: String,
     #[serde(default)]
     pub r#box: u8,
+    #[serde(default)]
+    pub fr: String,
+}
+
+/// Choix de l'utilisateur sur un mot, gardé dans l'app seulement (jamais écrit dans Kaiwa).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Marque {
+    Connu,
+    Ignore,
+}
+
+/// Mots marqués, par forme du dictionnaire.
+pub type Marques = HashMap<String, Marque>;
+
+/// Clé d'un mot marqué : sa forme du dictionnaire, katakana et hiragana confondus.
+pub fn cle_marque(forme: &str) -> String {
+    en_hiragana(forme)
 }
 
 /// Copie locale de ce qui a été lu dans Kaiwa, telle qu'elle est gardée sur le disque.
@@ -61,6 +79,11 @@ pub struct Connaissances {
     /// Formes connues seulement en kana : peuvent correspondre à une écriture en kanji.
     kana_seuls: HashSet<String>,
     maitrises: HashSet<char>,
+    marques: Marques,
+    /// Formes de Kaiwa telles qu'écrites, avec leur sens : les candidates à être des expressions.
+    sens: HashMap<String, (String, String)>,
+    /// Expressions de plusieurs mots, à reconnaître d'un bloc.
+    expressions: HashSet<String>,
 }
 
 fn sans_balises(s: &str) -> String {
@@ -204,6 +227,9 @@ impl Connaissances {
         };
 
         for carte in &i.cartes {
+            for forme in variantes(&carte.jp) {
+                c.sens.insert(cle(&forme), (forme, carte.fr.clone()));
+            }
             let etat = if carte.r#box >= seuil { Etat::Connu } else { Etat::EnCours };
             ajouter(&mut c, &carte.jp, &carte.reading, Su { etat, boite: Some(carte.r#box.max(1)) });
         }
@@ -220,10 +246,64 @@ impl Connaissances {
                 if mot["kind"] == "additional" && i.etat["words"][jp].is_null() {
                     continue;
                 }
+                for forme in variantes(jp) {
+                    c.sens.entry(cle(&forme)).or_insert_with(|| (forme, mot["fr"].as_str().unwrap_or("").to_string()));
+                }
                 ajouter(&mut c, jp, mot["reading"].as_str().unwrap_or(""), vu);
             }
         }
         c
+    }
+
+    pub fn avec_marques(mut self, marques: Marques) -> Self {
+        self.marques = marques;
+        self
+    }
+
+    /// Repère les formes de Kaiwa que l'analyse couperait en plusieurs mots (« どうですか », « 何時に »).
+    pub fn avec_expressions(mut self, analyseur: &Analyseur, dico: &Dictionnaire) -> Self {
+        self.expressions = self
+            .sens
+            .iter()
+            .filter(|(_, (forme, _))| forme.chars().count() >= 3)
+            .filter(|(_, (forme, _))| analyseur.analyser(forme, &|f| dico.existe(f)).is_ok_and(|m| m.len() > 1))
+            .map(|(cle, _)| cle.clone())
+            .collect();
+        self
+    }
+
+    /// Réunit en un seul mot les suites qui forment une expression connue de Kaiwa, la plus longue d'abord.
+    pub fn regrouper(&self, mots: Vec<Mot>) -> Vec<Mot> {
+        let mut sortie = Vec::with_capacity(mots.len());
+        let mut i = 0;
+        while i < mots.len() {
+            let fin = (i + 2..=(i + 7).min(mots.len())).rev().find(|&f| {
+                mots[i..f].iter().all(|m| m.cliquable) && self.expressions.contains(&cle(&mots[i..f].iter().map(|m| m.texte.as_str()).collect::<String>()))
+            });
+            let Some(f) = fin else {
+                sortie.push(mots[i].clone());
+                i += 1;
+                continue;
+            };
+            let morceaux = &mots[i..f];
+            let mut tout = morceaux[0].clone();
+            tout.texte = morceaux.iter().map(|m| m.texte.as_str()).collect();
+            tout.lecture = morceaux.iter().map(|m| m.lecture.as_str()).collect();
+            tout.base = tout.texte.clone();
+            tout.nature = "表現".into();
+            tout.suru = false;
+            tout.ruby = morceaux.iter().flat_map(|m| m.ruby.clone()).collect();
+            tout.parties = morceaux.iter().flat_map(|m| m.parties.clone()).collect();
+            tout.sens_kaiwa = self.sens.get(&cle(&tout.texte)).map(|(_, fr)| fr.clone()).filter(|fr| !fr.is_empty());
+            sortie.push(tout);
+            i = f;
+        }
+        sortie
+    }
+
+    pub fn marque(&self, mot: &Mot) -> Option<Marque> {
+        let forme = if mot.suru { format!("{}する", mot.base) } else { mot.base.clone() };
+        self.marques.get(&cle_marque(&forme)).copied()
     }
 
     pub fn kanji_maitrise(&self, c: char) -> bool {
@@ -258,6 +338,19 @@ impl Connaissances {
 
     /// État d'un mot d'une réplique ; `None` pour ce qui n'a pas à être coloré.
     pub fn etat(&self, mot: &Mot, dico: &Dictionnaire) -> Option<Su> {
+        let su = self.etat_kaiwa(mot, dico);
+        // Une carte de Kaiwa l'emporte toujours sur un choix fait dans l'app.
+        if su.is_some_and(|s| s.boite.is_some() || s.etat == Etat::Outil) || !mot.cliquable {
+            return su;
+        }
+        match self.marque(mot) {
+            Some(Marque::Connu) => Some(Su { etat: Etat::Connu, boite: None }),
+            Some(Marque::Ignore) => None,
+            None => su,
+        }
+    }
+
+    fn etat_kaiwa(&self, mot: &Mot, dico: &Dictionnaire) -> Option<Su> {
         if !mot.cliquable {
             return None;
         }
@@ -293,6 +386,7 @@ impl Connaissances {
             let su = self.etat(mot, dico);
             mot.etat = su.map(|s| s.etat);
             mot.boite = su.and_then(|s| s.boite);
+            mot.marque = self.marque(mot).filter(|_| mot.boite.is_none());
             for r in &mut mot.ruby {
                 r.maitrise = !r.lecture.is_empty() && r.texte.chars().filter(|c| est_kanji(*c)).all(|c| self.kanji_maitrise(c));
             }
@@ -312,7 +406,7 @@ mod tests {
     }
 
     fn carte(jp: &str, reading: &str, boite: u8) -> Carte {
-        Carte { jp: jp.into(), reading: reading.into(), r#box: boite }
+        Carte { jp: jp.into(), reading: reading.into(), r#box: boite, fr: format!("sens de {jp}") }
     }
 
     fn exemple() -> Instantane {
@@ -366,6 +460,38 @@ mod tests {
     }
 
     #[test]
+    fn expression_de_kaiwa_reconnue_d_un_bloc() {
+        let d = dico();
+        let a = Analyseur::new().unwrap();
+        let mut i = exemple();
+        i.cartes.extend([carte("どうですか", "", 5), carte("顔", "かお", 5)]);
+        let c = Connaissances::construire(&i, 4).avec_expressions(&a, &d);
+        let mut mots = c.regrouper(a.analyser("これはどうですか", &|f| d.existe(f)).unwrap());
+        c.annoter(&mut mots, &d);
+        let bloc = mots.iter().find(|m| m.texte == "どうですか").unwrap_or_else(|| panic!("{mots:?}"));
+        assert_eq!((bloc.etat, bloc.sens_kaiwa.as_deref()), (Some(Etat::Connu), Some("sens de どうですか")));
+        assert_eq!(mots.iter().map(|m| m.texte.as_str()).collect::<String>(), "これはどうですか");
+        // « か » puis « お » ne font pas « かお ».
+        let separes = c.regrouper(a.analyser("行くかお前", &|f| d.existe(f)).unwrap());
+        assert!(separes.iter().all(|m| m.texte != "かお"), "{separes:?}");
+    }
+
+    #[test]
+    fn je_connais_et_ignorer() {
+        let d = dico();
+        let a = Analyseur::new().unwrap();
+        let marques = Marques::from([(cle_marque("読む"), Marque::Connu), (cle_marque("パンダ"), Marque::Ignore), (cle_marque("勉強する"), Marque::Connu)]);
+        let c = Connaissances::construire(&exemple(), 4).avec_marques(marques);
+        let mut mots = a.analyser("パンダが本を読んで勉強しました", &|f| d.existe(f)).unwrap();
+        c.annoter(&mut mots, &d);
+        let de = |t: &str| mots.iter().find(|m| m.texte == t).unwrap_or_else(|| panic!("{mots:?}"));
+        assert_eq!(de("読んで").etat, Some(Etat::Connu));
+        assert_eq!((de("パンダ").etat, de("パンダ").marque), (None, Some(Marque::Ignore)));
+        // La carte « 勉強する » en cours n'est pas masquée par le choix fait dans l'app.
+        assert_eq!((de("勉強しました").etat, de("勉強しました").marque), (Some(Etat::EnCours), None));
+    }
+
+    #[test]
     fn furigana_des_seuls_kanji_valides() {
         let d = dico();
         let mut mots = Analyseur::new().unwrap().analyser("食べて飲む", &|f| d.existe(f)).unwrap();
@@ -394,14 +520,15 @@ mod tests {
             le: 0,
         };
         let d = dico();
-        let c = Connaissances::construire(&i, 4);
         let analyseur = Analyseur::new().unwrap();
+        let c = Connaissances::construire(&i, 4).avec_expressions(&analyseur, &d);
+        println!("expressions : {}", c.expressions.len());
         // Chaque carte d'un seul mot, écrite comme un sous-titre l'écrirait, doit être retrouvée.
         let (mut trouvees, mut manquees) = (0, Vec::new());
         for carte in &i.cartes {
             let mut ok = false;
             for forme in variantes(&carte.jp) {
-                let mots = analyseur.analyser(&forme, &|f| d.existe(f)).unwrap();
+                let mots = c.regrouper(analyseur.analyser(&forme, &|f| d.existe(f)).unwrap());
                 ok |= mots.len() == 1 && c.etat(&mots[0], &d).is_some_and(|s| s.boite.is_some());
             }
             if ok {
@@ -418,7 +545,10 @@ mod tests {
             let mut inconnus: HashMap<String, usize> = HashMap::new();
             for replique in crate::sous_titres::lire_srt(&texte) {
                 for ligne in replique.texte.lines() {
-                    for mot in analyseur.analyser(ligne, &|f| d.existe(f)).unwrap() {
+                    for mot in c.regrouper(analyseur.analyser(ligne, &|f| d.existe(f)).unwrap()) {
+                        if mot.nature == "表現" {
+                            println!("  expression dans l'épisode : {}", mot.texte);
+                        }
                         let Some(su) = c.etat(&mot, &d).filter(|s| s.etat != Etat::Outil) else { continue };
                         *total.entry(format!("{:?}", su.etat)).or_default() += 1;
                         if su.etat == Etat::Inconnu {

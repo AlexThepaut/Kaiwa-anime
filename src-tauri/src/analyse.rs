@@ -4,7 +4,7 @@
 use lindera::dictionary::load_dictionary;
 use lindera::mode::Mode;
 use lindera::segmenter::Segmenter;
-use crate::connaissances::Etat;
+use crate::connaissances::{Etat, Marque};
 use serde::Serialize;
 use std::borrow::Cow;
 
@@ -27,6 +27,10 @@ pub struct Mot {
     pub etat: Option<Etat>,
     /// Boîte de la carte correspondante.
     pub boite: Option<u8>,
+    /// Choix fait dans l'app (« Je connais », « Ignorer ») pour ce mot.
+    pub marque: Option<Marque>,
+    /// Sens noté dans Kaiwa, pour les expressions reconnues d'un bloc.
+    pub sens_kaiwa: Option<String>,
     /// Morphèmes réunis dans ce mot, pour l'analyse grammaticale.
     #[serde(skip)]
     pub parties: Vec<Morceau>,
@@ -144,7 +148,7 @@ impl Analyseur {
             let fin = reste.find(|c: char| c.is_whitespace() != blanc).unwrap_or(reste.len());
             let (bloc, suite) = reste.split_at(fin);
             if blanc {
-                mots.push(Mot { texte: bloc.into(), base: bloc.into(), lecture: String::new(), nature: "記号".into(), cliquable: false, suru: false, ruby: vec![ruby(bloc, "")], etat: None, boite: None, parties: Vec::new() });
+                mots.push(Mot { texte: bloc.into(), base: bloc.into(), lecture: String::new(), nature: "記号".into(), cliquable: false, suru: false, ruby: vec![ruby(bloc, "")], etat: None, boite: None, marque: None, sens_kaiwa: None, parties: Vec::new() });
             } else {
                 mots.extend(self.analyser_bloc(bloc, existe)?);
             }
@@ -169,6 +173,8 @@ impl Analyseur {
                 ruby: Vec::new(),
                 etat: None,
                 boite: None,
+                marque: None,
+                sens_kaiwa: None,
                 parties: Vec::new(),
             };
             let mut j = i + 1;

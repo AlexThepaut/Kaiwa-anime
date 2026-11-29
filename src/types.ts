@@ -1,7 +1,9 @@
 export type Savoir = 'connu' | 'encours' | 'vu' | 'inconnu' | 'outil';
+export type Marque = 'connu' | 'ignore';
 export interface Mot { texte: string; base: string; lecture: string; nature: string; cliquable: boolean; suru: boolean;
   ruby: { texte: string; lecture: string; maitrise: boolean }[];
   etat: Savoir | null; boite: number | null;
+  marque: Marque | null; sens_kaiwa: string | null;
 }
 export interface Ligne { debut: number; fin: number; texte: string; lignes: Mot[][] }
 export interface Candidat { chemin: string; dossier: string; fichier: string }
@@ -25,3 +27,4 @@ export interface Bilan {
 }
 export interface Issue { statut: 'creee' | 'phrase_ajoutee' | 'deja_presente' | 'en_attente'; jp: string; erreur: string | null }
 export interface Attente { nombre: number; erreur: string | null }
+export interface Part { connus: number; familiers: number }

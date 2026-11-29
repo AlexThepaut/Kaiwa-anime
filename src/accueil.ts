@@ -1,8 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afficherBilan } from './bilan';
+import { preferences } from './preferences';
 import { $, ecrire, el, lire, lireReprise, nomDe } from './outils';
 import { heure } from './repliques';
-import type { Episode, Serie } from './types';
+import type { Episode, Part, Serie } from './types';
 import { vignette } from './vignettes';
 
 export const dossiers = () => lire<string[]>('dossiers', []);
@@ -168,7 +169,7 @@ function ligne(f: Fiche, ouvrir: Ouvrir) {
   const texte = el('span', '', 'description');
   const detail = f.entame ? `Reprendre à ${heure(f.position)} · encore ${Math.max(1, Math.round((f.duree - f.position) / 60))} min`
     : etat(f) || 'Pas encore regardé';
-  texte.append(el('strong', titre), el('small', detail));
+  texte.append(el('strong', titre), el('small', detail), el('small', '', 'part'));
   b.append(el('span', numero === null ? '会' : String(numero), 'numero'), cadre, texte);
   li.append(b);
   if (!video) b.disabled = true;
@@ -177,6 +178,19 @@ function ligne(f: Fiche, ouvrir: Ouvrir) {
     if (f.aSousTitres) li.append(vocabulaire(f, ouvrir, 'vocabulaire-ligne'));
   }
   return li;
+}
+
+/** Ajoute à chaque ligne la part du vocabulaire déjà connue, une fois calculée. */
+async function afficherParts(liste: HTMLElement, fiches: Fiche[]) {
+  const avec = fiches.map((f, i) => ({ f, ligne: liste.children[i] })).filter(({ f }) => f.episode.video && f.aSousTitres);
+  if (!avec.length) return;
+  const episodes = avec.map(({ f }) => ({ video: f.episode.video!, choisis: lireReprise(f.episode.video!).sousTitres || null }));
+  const parts = await invoke<(Part | null)[]>('parts', { episodes, seuil: preferences().seuil });
+  avec.forEach(({ ligne }, i) => {
+    const part = parts[i];
+    const zone = ligne.querySelector('.part');
+    if (part && zone) zone.textContent = `Vocabulaire : ${part.connus} % connu, ${part.familiers} % en cours ou vu en leçon`;
+  });
 }
 
 const TRANCHE = 10;
@@ -201,7 +215,10 @@ function pageSerie(nom: string, fiches: Fiche[], ouvrir: Ouvrir) {
   const liste = el('ol', '', 'episodes');
   const tranches = el('div', '', 'tranches');
   const montrer = (debut: number) => {
-    liste.replaceChildren(...fiches.slice(debut, debut + TRANCHE).map((f) => ligne(f, ouvrir)));
+    const tranche = fiches.slice(debut, debut + TRANCHE);
+    liste.replaceChildren(...tranche.map((f) => ligne(f, ouvrir)));
+    // Sans compte relié, la liste reste telle quelle.
+    void afficherParts(liste, tranche).catch(() => {});
     for (const [i, b] of [...tranches.children].entries()) b.setAttribute('aria-pressed', String(i * TRANCHE === debut));
   };
   if (fiches.length > TRANCHE) {

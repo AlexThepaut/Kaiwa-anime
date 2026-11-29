@@ -213,7 +213,7 @@ impl Kaiwa {
             match resultat {
                 Ok((statut, jp, boite)) => {
                     if statut == Statut::Creee {
-                        self.noter(Carte { jp: jp.clone(), reading: e.carte.lecture.clone(), r#box: boite })?;
+                        self.noter(Carte { jp: jp.clone(), reading: e.carte.lecture.clone(), r#box: boite, fr: e.carte.fr.clone() })?;
                     }
                     issues.push((e.carte, Issue { statut, jp, erreur: None }));
                 }

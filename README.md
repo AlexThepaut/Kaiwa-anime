@@ -20,6 +20,14 @@ commencées et les kanji validés, au lancement et sur « Actualiser ». La copi
 **Furigana** : sur les kanji pas encore validés (règle de Kaiwa : testé dans la banque, 3 réussites sur 2 jours), sur
 tous, ou aucun. Les lectures viennent d'IPADIC et peuvent se tromper (私, 何…).
 
+**Je connais / Ignorer** (fiche d'un mot sans carte, touches K et I) : « Je connais » le compte comme connu, « Ignorer »
+ne le colore plus (noms de personnages…). Ces choix restent dans l'app (`marques.json`) ; une carte créée ensuite dans
+Kaiwa l'emporte. « Annuler » est dans la même fiche.
+
+**Expressions** : les formes de plusieurs mots présentes dans tes cartes ou tes leçons (どうですか, 何時に…) sont
+réunies en un seul mot, avec leur sens noté dans Kaiwa. La page d'une série indique la part du vocabulaire de chaque
+épisode déjà connue ou rencontrée.
+
 **＋ flashcard** (dans la fiche d'un mot) : c'est la seule écriture dans Kaiwa. Si le mot n'a pas de carte, elle est
 créée (boîte 1, à réviser le jour même, `source: video`) avec la réplique, l'épisode et la position. S'il en a une, même
 écrite autrement, seule la phrase est ajoutée à ses exemples : boîte, dates et sens ne changent pas. Hors ligne, l'envoi
@@ -28,8 +36,7 @@ l'affiche pas encore pendant les révisions.
 
 **Vocabulaire** (au survol d'un épisode) : part des mots connus et liste des autres, les plus fréquents d'abord.
 
-Limites : le rapprochement porte sur les mots isolés (les expressions comme どうですか ne sont pas reconnues d'un bloc) ;
-un mot de grammaire absent du vocabulaire des leçons (それ, どう…) apparaît en rouge.
+Limites : une expression n'est reconnue que sous la forme exacte notée dans Kaiwa ; un mot de grammaire absent du vocabulaire des leçons (それ, どう…) apparaît en rouge.
 
 ## Lancer
 
@@ -62,6 +69,9 @@ pendant la lecture. Les `.srt` du même épisode sont cherchés dans le dossier 
 | espace | lecture / pause |
 | ← → | réplique précédente / suivante |
 | R | réécouter la réplique |
+| B | répéter la réplique en boucle, avec un silence de même durée pour la redire |
+| S | vitesse : 1×, 0,9×, 0,75×, 0,6× |
+| A, puis Entrée | ajouter la flashcard du mot dont la fiche est ouverte (Échap pour la fermer) |
 | G | analyser la phrase |
 | T | liste des répliques |
 | P | pause après chaque réplique |

@@ -1,11 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ajout, type Occurrence } from './ajout';
+import { choisir } from './marques';
 import { el } from './outils';
 import type { Entree, Mot, Resultat, Sens } from './types';
 
 const NATURES: Record<string, string> = {
   名詞: 'nom', 動詞: 'verbe', 形容詞: 'adjectif en い', 副詞: 'adverbe', 助詞: 'particule', 助動詞: 'auxiliaire',
-  感動詞: 'interjection', 連体詞: 'déterminant', 接続詞: 'conjonction', 接頭詞: 'préfixe',
+  感動詞: 'interjection', 連体詞: 'déterminant', 接続詞: 'conjonction', 接頭詞: 'préfixe', 表現: 'expression',
 };
 
 function liste(sens: Sens[]) {
@@ -31,7 +32,8 @@ function article(entree: Entree) {
   return a;
 }
 
-function savoir({ etat, boite }: Mot) {
+function savoir({ etat, boite, marque }: Mot) {
+  if (marque) return ''; // le choix fait dans l'app est dit à côté du bouton « Annuler »
   if (etat === 'connu') return `Carte connue (boîte ${boite})`;
   if (etat === 'encours') return `Carte en cours (boîte ${boite})`;
   if (etat === 'vu') return 'Vu en leçon, sans carte';
@@ -61,6 +63,9 @@ export async function remplirFiche(fiche: HTMLElement, mot: Mot, fermer: () => v
   fiche.replaceChildren(tete, el('p', base !== mot.texte ? `${nature} · forme du dictionnaire : ${base}` : nature, 'forme'));
   const su = savoir(mot);
   if (su) fiche.append(el('p', su, `forme savoir ${mot.etat}`));
+  const choix = choisir(mot, place);
+  if (choix) fiche.append(choix);
+  if (mot.sens_kaiwa) fiche.append(el('p', `Dans Kaiwa : ${mot.sens_kaiwa}`));
   fiche.scrollTop = 0;
   fiche.hidden = false;
   place();

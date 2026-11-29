@@ -30,6 +30,12 @@ let revelee = -1; // début de la réplique dévoilée en mode masqué
 let arretee = -1; // début de la réplique sur laquelle on s'est déjà arrêté
 let reprendreApresFiche = false;
 let inactivite = 0;
+const VITESSES = [1, 0.9, 0.75, 0.6];
+let vitesse = 1;
+let repeter = false;
+let repetee: Ligne | undefined; // réplique en cours de répétition
+let attente = 0; // minuterie du silence entre deux répétitions
+let discret = false; // reprise d'une répétition : l'habillage ne réapparaît pas
 
 const dire = (texte: string) => { $('message').textContent = texte; };
 const maintenant = () => video.currentTime - decalage;
@@ -44,7 +50,7 @@ function reveiller() {
   cadre.classList.remove('inactif');
   window.clearTimeout(inactivite);
   inactivite = window.setTimeout(() => {
-    const occupe = video.paused || !fiche.hidden || !reglages.hidden || cadre.querySelector('.voile:hover');
+    const occupe = (video.paused && !attente) || !fiche.hidden || !reglages.hidden || cadre.querySelector('.voile:hover');
     if (!occupe) cadre.classList.add('inactif');
   }, 2500);
 }
@@ -101,7 +107,8 @@ function placerFiche(ancre: HTMLElement) {
 }
 
 function ouvrirFiche(mot: Mot, ancre: HTMLElement) {
-  if (fiche.hidden) reprendreApresFiche = !video.paused;
+  const enSilence = annulerAttente();
+  if (fiche.hidden) reprendreApresFiche = enSilence || !video.paused;
   video.pause();
   reglages.hidden = true;
   zone.querySelector('.choisi')?.classList.remove('choisi');
@@ -122,7 +129,7 @@ function fermerFiche(reprendre: boolean) {
   if (fiche.hidden) return false;
   fiche.hidden = true;
   zone.querySelector('.choisi')?.classList.remove('choisi');
-  if (reprendre && reprendreApresFiche) void video.play();
+  if (reprendre && reprendreApresFiche) jouer();
   reprendreApresFiche = false;
   return true;
 }
@@ -133,6 +140,7 @@ function analyser() {
   const cible = actives.length ? actives : [derniereCommencee(lignes, maintenant())].filter((l): l is Ligne => !!l);
   if (!cible.length) return dire(lignes.length ? 'Aucune réplique à analyser pour l’instant.' : 'Pas de sous-titres chargés.');
   fermerFiche(false);
+  annulerAttente();
   video.pause();
   dire('');
   const premier = lignes.indexOf(cible[0]);
@@ -182,7 +190,8 @@ function majBarre() {
 }
 
 function surveillerFin() {
-  if (!pauseParReplique || video.paused) return;
+  // La répétition a la priorité sur la pause après chaque réplique.
+  if (!pauseParReplique || repeter || video.paused) return;
   const t = maintenant();
   // Dernière image de la réplique : on s'arrête avant qu'elle disparaisse.
   const l = aLInstant(lignes, t).find((x) => x.fin - t <= 0.15);
@@ -192,7 +201,83 @@ function surveillerFin() {
   }
 }
 
+/* ---- Répéter une réplique ---- */
+const finie = (l: Ligne) => maintenant() >= l.fin - 0.15;
+
+/** Interrompt le silence entre deux répétitions ; vrai s'il y en avait un. */
+function annulerAttente() {
+  if (!attente) return false;
+  window.clearTimeout(attente);
+  attente = 0;
+  $('lecture').textContent = '▶';
+  return true;
+}
+
+function oublierRepetee() {
+  annulerAttente();
+  repetee = undefined;
+}
+
+/** À la fin de la réplique : un silence de sa durée, pour la redire, puis on la rejoue. */
+function surveillerRepetition() {
+  if (!repeter || video.paused || video.seeking) return;
+  repetee ??= aLInstant(lignes, maintenant())[0];
+  if (!repetee || !finie(repetee)) return;
+  const ligne = repetee;
+  attente = window.setTimeout(() => {
+    attente = 0;
+    discret = true;
+    video.currentTime = Math.max(0, ligne.debut + decalage + 0.01);
+    void video.play();
+  }, Math.max(800, ((ligne.fin - ligne.debut) / video.playbackRate) * 1000));
+  video.pause();
+}
+
+/** Lecture ; en répétition, une réplique arrivée au bout repart du début. */
+function jouer() {
+  if (repeter && repetee && finie(repetee)) video.currentTime = Math.max(0, repetee.debut + decalage + 0.01);
+  void video.play();
+}
+
+function majRepetition() {
+  $('repeter').setAttribute('aria-pressed', String(repeter));
+}
+
+function basculerRepetition() {
+  repeter = !repeter;
+  const enSilence = annulerAttente();
+  repetee = undefined;
+  majRepetition();
+  if (!repeter) {
+    if (enSilence) void video.play();
+    return;
+  }
+  // La réplique à l'écran, ou la dernière entendue.
+  repetee = aLInstant(lignes, maintenant())[0] ?? derniereCommencee(lignes, maintenant());
+  if (repetee && video.paused) {
+    fermerFiche(false);
+    jouer();
+  } else if (repetee && finie(repetee)) {
+    video.currentTime = Math.max(0, repetee.debut + decalage + 0.01);
+  }
+}
+
+/* ---- Vitesse ---- */
+function appliquerVitesse() {
+  video.defaultPlaybackRate = vitesse;
+  video.playbackRate = vitesse;
+  $('vitesse').textContent = `${String(vitesse).replace('.', ',')}×`;
+}
+
+function changerVitesse() {
+  vitesse = VITESSES[(VITESSES.indexOf(vitesse) + 1) % VITESSES.length];
+  ecrire('vitesse', vitesse);
+  appliquerVitesse();
+  reveiller();
+}
+
 function boucle() {
+  surveillerRepetition();
   surveillerFin();
   dessiner();
   if (!video.paused) requestAnimationFrame(boucle);
@@ -200,13 +285,18 @@ function boucle() {
 
 export function basculer() {
   if (!video.src) return;
-  if (video.paused) void video.play(); else video.pause();
+  // Pendant le silence d'une répétition, la touche met en pause.
+  if (annulerAttente()) return reveiller();
+  if (video.paused) jouer(); else video.pause();
 }
 
 function aller(t: number | undefined) {
   if (t === undefined || !video.src) return;
+  const enSilence = annulerAttente();
+  repetee = undefined;
   arretee = -1;
   video.currentTime = Math.max(0, t + decalage + 0.01);
+  if (enSilence) void video.play();
 }
 
 function revoir() {
@@ -277,6 +367,7 @@ export function appliquerPreferences() {
 
 /* ---- Chargement ---- */
 export async function chargerSousTitres(chemin: string) {
+  oublierRepetee();
   lignes = [];
   construireListe();
   dessiner(true);
@@ -336,6 +427,10 @@ export async function ouvrirVideo(chemin: string) {
   choix.value = reprise.sousTitres || candidats[0]?.chemin || '';
 
   video.src = convertFileSrc(chemin);
+  repeter = false;
+  majRepetition();
+  oublierRepetee();
+  appliquerVitesse();
   video.addEventListener('loadedmetadata', () => {
     cheminVideo = chemin;
     barre.max = String(video.duration);
@@ -352,6 +447,7 @@ export async function ouvrirVideo(chemin: string) {
 }
 
 export function fermerVideo() {
+  oublierRepetee();
   enregistrer();
   video.pause();
   cheminVideo = '';
@@ -365,11 +461,21 @@ export function fermerVideo() {
   document.title = 'Kaiwa Anime';
 }
 
+/** Raccourci d'un bouton de la fiche ouverte. */
+function dansFiche(selecteur: string) {
+  if (!fiche.hidden) fiche.querySelector<HTMLButtonElement>(selecteur)?.click();
+}
+
 export const touches: Record<string, () => void> = {
   ' ': basculer,
   ArrowLeft: () => aller(precedente(lignes, maintenant())?.debut),
   ArrowRight: () => aller(suivante(lignes, maintenant())?.debut),
   r: revoir,
+  b: basculerRepetition,
+  s: changerVitesse,
+  a: () => dansFiche('.ajout > button'),
+  k: () => dansFiche('[data-marque=connu]'),
+  i: () => dansFiche('[data-marque=ignore]'),
   g: analyser,
   t: basculerListe,
   p: basculerPause,
@@ -391,6 +497,8 @@ export function initialiser(retour: () => void) {
   $('prec').addEventListener('click', touches.ArrowLeft);
   $('suiv').addEventListener('click', touches.ArrowRight);
   $('revoir').addEventListener('click', revoir);
+  $('repeter').addEventListener('click', basculerRepetition);
+  $('vitesse').addEventListener('click', changerVitesse);
   $('plein').addEventListener('click', touches.f);
   $('btn-phrase').addEventListener('click', analyser);
   $('btn-repliques').addEventListener('click', basculerListe);
@@ -416,7 +524,7 @@ export function initialiser(retour: () => void) {
     appliquerPreferences();
   });
   $('legende').replaceChildren(...legende());
-  barre.addEventListener('input', () => { arretee = -1; video.currentTime = Number(barre.value); });
+  barre.addEventListener('input', () => { oublierRepetee(); arretee = -1; video.currentTime = Number(barre.value); });
   volume.addEventListener('input', () => { video.volume = Number(volume.value); });
 
   // Un clic sur l'image ferme d'abord ce qui est ouvert (et reprend la lecture), sinon lecture / pause.
@@ -425,14 +533,23 @@ export function initialiser(retour: () => void) {
     else if (!fermerFiche(true)) basculer();
   });
   video.addEventListener('play', () => {
+    window.clearTimeout(attente);
+    attente = 0;
     $('lecture').textContent = '⏸';
     fermerFiche(false);
     panneauPhrase.hidden = true;
-    reveiller();
+    if (!discret) reveiller();
+    discret = false;
     requestAnimationFrame(boucle);
   });
-  video.addEventListener('pause', () => { $('lecture').textContent = '▶'; enregistrer(); reveiller(); });
-  video.addEventListener('timeupdate', () => { majBarre(); surveillerFin(); dessiner(); });
+  video.addEventListener('pause', () => {
+    // Silence d'une répétition : rien ne bouge à l'écran, le sous-titre reste lisible.
+    if (attente) return;
+    $('lecture').textContent = '▶';
+    enregistrer();
+    reveiller();
+  });
+  video.addEventListener('timeupdate', () => { majBarre(); surveillerRepetition(); surveillerFin(); dessiner(); });
   video.addEventListener('seeked', () => dessiner());
   video.addEventListener('error', () => {
     if (video.getAttribute('src')) dire('Cette vidéo ne se lit pas : codec ou conteneur non pris en charge.');
@@ -441,5 +558,9 @@ export function initialiser(retour: () => void) {
   window.addEventListener('resize', () => fermerFiche(false));
   window.addEventListener('beforeunload', enregistrer);
   setInterval(() => { if (!video.paused) enregistrer(); }, 5000);
+  vitesse = lire('vitesse', 1);
+  if (!VITESSES.includes(vitesse)) vitesse = 1;
+  appliquerVitesse();
+  majRepetition();
   appliquerPreferences();
 }

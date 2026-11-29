@@ -69,7 +69,7 @@ async function compte(zone: HTMLElement) {
 }
 
 const RACCOURCIS: [string, string][] = [
-  ['Espace', 'Lecture / pause'], ['← →', 'Réplique précédente / suivante'], ['R', 'Réécouter'], ['G', 'Analyser la phrase'],
+  ['Espace', 'Lecture / pause'], ['← →', 'Réplique précédente / suivante'], ['R', 'Réécouter'], ['B', 'Répéter en boucle'], ['S', 'Vitesse'], ['A', 'Flashcard du mot ouvert'], ['K / I', 'Je connais / Ignorer'], ['G', 'Analyser la phrase'],
   ['T', 'Liste des répliques'], ['P', 'Pause par réplique'], ['M puis V', 'Masquer puis voir le texte'], ['F', 'Plein écran'], ['Échap', 'Fermer'],
 ];
 

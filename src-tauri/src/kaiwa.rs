@@ -1,7 +1,7 @@
 //! Liaison avec Kaiwa (Supabase) : connexion par e-mail et appel de la fonction IA `sample`.
 //! La clé de l'API Claude reste côté serveur ; l'app ne connaît que la clé publique du projet et la session.
 
-use crate::connaissances::{Carte, Instantane};
+use crate::connaissances::{cle_marque, Carte, Instantane, Marque, Marques};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -285,7 +285,7 @@ impl Kaiwa {
     /// Relit les connaissances dans Kaiwa et en garde une copie locale (disponible hors ligne).
     pub fn synchroniser(&self) -> Result<Instantane, String> {
         let cartes = self
-            .lignes("flashcards?select=jp,reading,box&order=id")?
+            .lignes("flashcards?select=jp,reading,box,fr&order=id")?
             .into_iter()
             .map(|v| serde_json::from_value::<Carte>(v).map_err(|e| format!("Carte illisible : {e}")))
             .collect::<Result<_, _>>()?;
@@ -310,6 +310,20 @@ impl Kaiwa {
         }
         ecrire(&self.dossier.join("connaissances.json"), &instantane)?;
         Ok(instantane)
+    }
+
+    pub fn marques(&self) -> Marques {
+        lire(&self.fichier("marques.json")).unwrap_or_default()
+    }
+
+    /// Note ou retire le choix fait sur un mot. Reste sur cet ordinateur.
+    pub fn marquer(&self, forme: &str, marque: Option<Marque>) -> Result<(), String> {
+        let mut marques = self.marques();
+        match marque {
+            Some(m) => marques.insert(cle_marque(forme), m),
+            None => marques.remove(&cle_marque(forme)),
+        };
+        ecrire(&self.fichier("marques.json"), &marques)
     }
 
     pub fn instantane(&self) -> Option<Instantane> {

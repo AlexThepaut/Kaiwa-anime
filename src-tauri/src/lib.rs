@@ -9,7 +9,7 @@ mod sous_titres;
 
 use analyse::{Analyseur, Mot};
 use bibliotheque::{est_video, Serie};
-use connaissances::{Connaissances, Etat as Savoir, Instantane};
+use connaissances::{Connaissances, Etat as Savoir, Instantane, Marque};
 use dictionnaire::{sans_potentiel, Dictionnaire, Entree};
 use envois::{Attente, Issue, NouvelleCarte};
 use grammaire::{Bloc, Tournure};
@@ -152,14 +152,32 @@ fn repliques(chemin: &Path) -> Result<Vec<sous_titres::Replique>, String> {
     Ok(lire_srt(&contenu))
 }
 
-fn connaissances(kaiwa: &Kaiwa, seuil: u8) -> Option<Connaissances> {
-    kaiwa.instantane().map(|i| Connaissances::construire(&i, seuil))
+fn connaissances(kaiwa: &Kaiwa, outils: &Outils, seuil: u8) -> Result<Option<Connaissances>, String> {
+    let Some(i) = kaiwa.instantane() else { return Ok(None) };
+    let dico = outils.dico.lock().map_err(|e| e.to_string())?;
+    Ok(Some(Connaissances::construire(&i, seuil).avec_marques(kaiwa.marques()).avec_expressions(&outils.analyseur, &dico)))
+}
+
+/// Compte les mots d'un épisode par forme et nature (particules et mots non colorés exclus).
+fn compter(outils: &Outils, savoir: &Connaissances, repliques: &[sous_titres::Replique]) -> Result<HashMap<(String, String), (Savoir, usize)>, String> {
+    let dico = outils.dico.lock().map_err(|e| e.to_string())?;
+    let mut compte: HashMap<(String, String), (Savoir, usize)> = HashMap::new();
+    for r in repliques {
+        for ligne in r.texte.lines() {
+            for mot in savoir.regrouper(outils.analyseur.analyser(ligne, &|f| dico.existe(f))?) {
+                let Some(su) = savoir.etat(&mot, &dico).filter(|s| s.etat != Savoir::Outil) else { continue };
+                let base = if mot.suru { format!("{}する", mot.base) } else { mot.base };
+                compte.entry((base, mot.nature)).or_insert((su.etat, 0)).1 += 1;
+            }
+        }
+    }
+    Ok(compte)
 }
 
 #[tauri::command(async)]
 fn charger_sous_titres(outils: State<Outils>, kaiwa: State<Kaiwa>, chemin: PathBuf, seuil: u8) -> Result<Vec<Ligne>, String> {
     let repliques = repliques(&chemin)?;
-    let savoir = connaissances(&kaiwa, seuil);
+    let savoir = connaissances(&kaiwa, &outils, seuil)?;
     let dico = outils.dico.lock().map_err(|e| e.to_string())?;
     repliques
         .into_iter()
@@ -170,6 +188,7 @@ fn charger_sous_titres(outils: State<Outils>, kaiwa: State<Kaiwa>, chemin: PathB
                 .map(|l| {
                     let mut mots = outils.analyseur.analyser(l, &|f| dico.existe(f))?;
                     if let Some(s) = &savoir {
+                        mots = s.regrouper(mots);
                         s.annoter(&mut mots, &dico);
                     }
                     Ok(mots)
@@ -248,19 +267,10 @@ fn bilan(outils: State<Outils>, kaiwa: State<Kaiwa>, video: PathBuf, choisis: Op
         .filter(|p| p.is_file())
         .or_else(|| candidats(&video).into_iter().next())
         .ok_or("Pas de sous-titres .srt pour cet épisode.")?;
-    let savoir = connaissances(&kaiwa, seuil).ok_or("Connecte-toi à Kaiwa (Réglages) pour faire le bilan.")?;
+    let savoir = connaissances(&kaiwa, &outils, seuil)?.ok_or("Connecte-toi à Kaiwa (Paramètres) pour faire le bilan.")?;
     let repliques = repliques(&chemin)?;
+    let compte = compter(&outils, &savoir, &repliques)?;
     let dico = outils.dico.lock().map_err(|e| e.to_string())?;
-    let mut compte: HashMap<(String, String), (Savoir, usize)> = HashMap::new();
-    for r in &repliques {
-        for ligne in r.texte.lines() {
-            for mot in outils.analyseur.analyser(ligne, &|f| dico.existe(f))? {
-                let Some(su) = savoir.etat(&mot, &dico).filter(|s| s.etat != Savoir::Outil) else { continue };
-                let base = if mot.suru { format!("{}する", mot.base) } else { mot.base };
-                compte.entry((base, mot.nature)).or_insert((su.etat, 0)).1 += 1;
-            }
-        }
-    }
     let de = |e: Savoir| compte.values().filter(|v| v.0 == e).map(|v| v.1).sum::<usize>();
     let (connus, encours, vus, inconnus) = (de(Savoir::Connu), de(Savoir::EnCours), de(Savoir::Vu), de(Savoir::Inconnu));
     let mut restants: Vec<_> = compte.into_iter().filter(|(_, v)| v.0 != Savoir::Connu).collect();
@@ -345,6 +355,44 @@ fn expliquer(
     kaiwa.demander(&message, kaiwa::SYSTEME, &message).map(Some)
 }
 
+#[derive(Serialize)]
+struct Part {
+    /// Pourcentages des mots de l'épisode.
+    connus: u8,
+    familiers: u8,
+}
+
+#[derive(serde::Deserialize)]
+struct Episode {
+    video: PathBuf,
+    choisis: Option<PathBuf>,
+}
+
+/// Part du vocabulaire de chaque épisode : connu, ou déjà rencontré (en cours, vu en leçon).
+#[tauri::command(async)]
+fn parts(outils: State<Outils>, kaiwa: State<Kaiwa>, episodes: Vec<Episode>, seuil: u8) -> Result<Vec<Option<Part>>, String> {
+    let Some(savoir) = connaissances(&kaiwa, &outils, seuil)? else { return Ok(Vec::new()) };
+    episodes
+        .into_iter()
+        .map(|e| {
+            let Some(chemin) = e.choisis.filter(|p| p.is_file()).or_else(|| candidats(&e.video).into_iter().next()) else { return Ok(None) };
+            let Ok(repliques) = repliques(&chemin) else { return Ok(None) };
+            let compte = compter(&outils, &savoir, &repliques)?;
+            let total: usize = compte.values().map(|v| v.1).sum();
+            if total == 0 {
+                return Ok(None);
+            }
+            let part = |garder: &dyn Fn(Savoir) -> bool| (compte.values().filter(|v| garder(v.0)).map(|v| v.1).sum::<usize>() * 100 / total) as u8;
+            Ok(Some(Part { connus: part(&|e| e == Savoir::Connu), familiers: part(&|e| matches!(e, Savoir::EnCours | Savoir::Vu)) }))
+        })
+        .collect()
+}
+
+#[tauri::command(async)]
+fn marquer(kaiwa: State<Kaiwa>, forme: String, marque: Option<Marque>) -> Result<(), String> {
+    kaiwa.marquer(&forme, marque)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -374,7 +422,9 @@ pub fn run() {
             kaiwa_synchroniser,
             ajouter_carte,
             envois_en_attente,
-            bilan
+            bilan,
+            parts,
+            marquer
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Kaiwa Anime");

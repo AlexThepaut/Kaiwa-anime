@@ -66,6 +66,7 @@ export function ajout(entree: Entree, cible: Cible, ou: Occurrence, place: () =>
   const existe = cible.boite !== null;
   const bouton = el('button', existe ? '＋ Ajouter la phrase à la carte' : '＋ flashcard');
   bouton.type = 'button';
+  bouton.title = 'Raccourci : A';
   bouton.addEventListener('click', () => {
     if (existe) void envoyer(francais || entree.en[0]?.gloss[0] || jp);
     else saisir();
