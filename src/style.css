@@ -112,3 +112,53 @@ article li:first-child { font-size: 17px; font-weight: 700; }
 #repliques button.courante { background: var(--accent-tint); }
 #repliques time { color: var(--ink-faint); font-size: 12px; min-width: 38px; padding-top: 3px; font-variant-numeric: tabular-nums; }
 #repliques.masquees span { filter: blur(5px); }
+
+.ia { margin-top: 10px; }
+.ia .traduction { font-size: 17px; font-weight: 700; margin: 0 0 6px; }
+.ia h4 { margin-top: 0; }
+.formulaire { display: flex; flex-direction: column; gap: 8px; max-width: 460px; align-items: flex-start; }
+.formulaire p { margin: 0; }
+.formulaire label { display: flex; flex-direction: column; gap: 2px; width: 100%; color: var(--ink-soft); }
+.formulaire input { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line-strong); border-radius: 10px; padding: 5px 10px; }
+.erreur { color: #C8452D; margin: 4px 0; }
+button.lien { border: 0; background: none; padding: 0; text-decoration: underline; font-size: inherit; color: inherit; }
+
+/* ---- Furigana et connaissances ---- */
+ruby rt { font-size: .45em; font-weight: 400; line-height: 1.2; }
+#sous-titre .ligne { display: inline-block; }
+#cadre.couleurs .e-encours, .legende .e-encours { color: #FFD479; }
+#cadre.couleurs .e-vu, .legende .e-vu { color: #9CCBFF; }
+#cadre.couleurs .e-inconnu, .legende .e-inconnu { color: #FF9E8A; }
+#cadre.couleurs .e-outil, .legende .e-outil { color: #A9A595; }
+.legende { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.legende span { background: #181711; color: #fff; border-radius: 6px; padding: 1px 8px; font-size: 13px; }
+#reglages label.case, label.case { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.savoir.connu { color: var(--accent); }
+
+.carte { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.carte .episode { width: 100%; flex: 1; }
+.carte > .lien { font-size: 13px; color: var(--ink-soft); padding-left: 2px; }
+
+dialog { width: min(620px, 92vw); max-height: 86vh; overflow-y: auto; padding: 18px 22px 22px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--line-strong); border-radius: 16px; }
+dialog::backdrop { background: rgb(16 15 11 / .5); }
+dialog h2 { margin: 0; }
+dialog h3 { font: 700 17px var(--titre); margin: 0; }
+dialog section { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; border-top: 1px solid var(--line); padding-top: 14px; margin-top: 16px; }
+dialog section p { margin: 0; }
+dialog section > label:not(.case) { display: flex; flex-direction: column; gap: 4px; color: var(--ink-soft); }
+dialog .ia { margin: 0; display: flex; flex-direction: column; gap: 8px; width: 100%; align-items: flex-start; }
+dialog .ia h4 { margin: 0; }
+dialog > .principal { margin-top: 12px; }
+.dossiers { list-style: none; margin: 0; padding: 0; width: 100%; }
+.dossiers li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 3px 0; overflow-wrap: anywhere; }
+.dossiers button { font-size: 12px; padding: 2px 8px; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0; }
+dt { font-weight: 700; }
+dd { margin: 0; color: var(--ink-soft); }
+.mots { list-style: none; margin: 0; padding: 0; width: 100%; }
+.mots li { display: flex; align-items: baseline; gap: 10px; border-top: 1px solid var(--line); padding: 4px 0; }
+.mots strong { font-size: 18px; }
+.mots small { color: var(--accent); }
+.mots span { flex: 1; min-width: 0; color: var(--ink-soft); }
+.mots em { margin-left: auto; font-style: normal; color: var(--ink-faint); font-size: 13px; }

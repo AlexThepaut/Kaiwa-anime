@@ -4,6 +4,7 @@
 use lindera::dictionary::load_dictionary;
 use lindera::mode::Mode;
 use lindera::segmenter::Segmenter;
+use crate::connaissances::Etat;
 use serde::Serialize;
 use std::borrow::Cow;
 
@@ -20,9 +21,24 @@ pub struct Mot {
     pub cliquable: bool,
     /// Verbe formé d'un nom + する (la recherche porte sur le nom).
     pub suru: bool,
+    /// Découpage pour les furigana : la lecture n'est donnée que pour les kanji.
+    pub ruby: Vec<Ruby>,
+    /// Ce que l'utilisateur en sait d'après Kaiwa (rempli par `connaissances`).
+    pub etat: Option<Etat>,
+    /// Boîte de la carte correspondante.
+    pub boite: Option<u8>,
     /// Morphèmes réunis dans ce mot, pour l'analyse grammaticale.
     #[serde(skip)]
     pub parties: Vec<Morceau>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Ruby {
+    pub texte: String,
+    /// Vide quand il n'y a pas de furigana à mettre.
+    pub lecture: String,
+    /// Tous les kanji du groupe sont validés dans Kaiwa.
+    pub maitrise: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +58,50 @@ pub fn en_hiragana(s: &str) -> String {
     s.chars()
         .map(|c| if ('ァ'..='ヶ').contains(&c) { char::from_u32(c as u32 - 0x60).unwrap_or(c) } else { c })
         .collect()
+}
+
+pub fn est_kanji(c: char) -> bool {
+    matches!(c, '一'..='龯' | '㐀'..='䶿' | '々')
+}
+
+pub fn a_un_kanji(s: &str) -> bool {
+    s.chars().any(est_kanji)
+}
+
+fn ruby(texte: &str, lecture: &str) -> Ruby {
+    Ruby { texte: texte.into(), lecture: lecture.into(), maitrise: false }
+}
+
+/// Répartit la lecture d'un morphème sur ses seuls kanji : 食べる / たべる → 食(た) べる.
+pub fn aligner(surface: &str, lecture: &str) -> Vec<Ruby> {
+    if !a_un_kanji(surface) || lecture.is_empty() {
+        return vec![ruby(surface, "")];
+    }
+    let mut groupes: Vec<(bool, String)> = Vec::new();
+    for c in surface.chars() {
+        match groupes.last_mut() {
+            Some((k, g)) if *k == est_kanji(c) => g.push(c),
+            _ => groupes.push((est_kanji(c), c.to_string())),
+        }
+    }
+    fn placer(groupes: &[(bool, String)], lecture: &str) -> Option<Vec<Ruby>> {
+        let Some(((kanji, texte), suite)) = groupes.split_first() else {
+            return lecture.is_empty().then(Vec::new);
+        };
+        if !kanji {
+            let reste = lecture.strip_prefix(&en_hiragana(texte))?;
+            let mut v = placer(suite, reste)?;
+            v.insert(0, ruby(texte, ""));
+            return Some(v);
+        }
+        lecture.char_indices().map(|(i, c)| i + c.len_utf8()).find_map(|fin| {
+            let mut v = placer(suite, &lecture[fin..])?;
+            v.insert(0, ruby(texte, &lecture[..fin]));
+            Some(v)
+        })
+    }
+    // Lecture impossible à répartir : on la met au-dessus du mot entier.
+    placer(&groupes, lecture).unwrap_or_else(|| vec![ruby(surface, lecture)])
 }
 
 fn est_japonais(s: &str) -> bool {
@@ -84,7 +144,7 @@ impl Analyseur {
             let fin = reste.find(|c: char| c.is_whitespace() != blanc).unwrap_or(reste.len());
             let (bloc, suite) = reste.split_at(fin);
             if blanc {
-                mots.push(Mot { texte: bloc.into(), base: bloc.into(), lecture: String::new(), nature: "記号".into(), cliquable: false, suru: false, parties: Vec::new() });
+                mots.push(Mot { texte: bloc.into(), base: bloc.into(), lecture: String::new(), nature: "記号".into(), cliquable: false, suru: false, ruby: vec![ruby(bloc, "")], etat: None, boite: None, parties: Vec::new() });
             } else {
                 mots.extend(self.analyser_bloc(bloc, existe)?);
             }
@@ -106,6 +166,9 @@ impl Analyseur {
                 nature: tete.pos.clone(),
                 cliquable: tete.pos != "記号" && est_japonais(&tete.surface),
                 suru: false,
+                ruby: Vec::new(),
+                etat: None,
+                boite: None,
                 parties: Vec::new(),
             };
             let mut j = i + 1;
@@ -151,6 +214,7 @@ impl Analyseur {
             }
 
             mot.parties = m[i..j].to_vec();
+            mot.ruby = mot.parties.iter().flat_map(|p| aligner(&p.surface, &p.lecture)).collect();
             mots.push(mot);
             i = j;
         }
@@ -193,6 +257,17 @@ mod tests {
         let r = decoupe("動物園で勉強しました");
         assert!(contient(&r, "動物園", "動物園"), "{r:?}");
         assert!(contient(&r, "勉強しました", "勉強"), "{r:?}");
+    }
+
+    #[test]
+    fn furigana_sur_les_seuls_kanji() {
+        let t = |s: &str, l: &str| aligner(s, l).into_iter().map(|r| (r.texte, r.lecture)).collect::<Vec<_>>();
+        let p = |a: &str, b: &str| (a.to_string(), b.to_string());
+        assert_eq!(t("食べる", "たべる"), [p("食", "た"), p("べる", "")]);
+        assert_eq!(t("お茶", "おちゃ"), [p("お", ""), p("茶", "ちゃ")]);
+        assert_eq!(t("取り引き", "とりひき"), [p("取", "と"), p("り", ""), p("引", "ひ"), p("き", "")]);
+        assert_eq!(t("今日", "きょう"), [p("今日", "きょう")]);
+        assert_eq!(t("パンダ", "ぱんだ"), [p("パンダ", "")]);
     }
 
     #[test]

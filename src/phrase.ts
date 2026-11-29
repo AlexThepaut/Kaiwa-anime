@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
+import { proposer } from './explication';
 import { el } from './outils';
-import type { Analyse, Bloc } from './types';
+import type { Analyse, Bloc, Contexte } from './types';
 
 function rangee(bloc: Bloc) {
   const tr = el('tr');
@@ -19,7 +20,8 @@ function rangee(bloc: Bloc) {
 
 let demande = 0;
 
-export async function afficherPhrase(panneau: HTMLElement, texte: string, fermer: () => void) {
+export async function afficherPhrase(panneau: HTMLElement, contexte: Contexte, fermer: () => void) {
+  const texte = contexte.phrase;
   const numero = ++demande;
   const tete = el('div', '', 'tete');
   const original = el('p', texte, 'original');
@@ -29,9 +31,11 @@ export async function afficherPhrase(panneau: HTMLElement, texte: string, fermer
   croix.title = 'Fermer (Échap)';
   croix.addEventListener('click', fermer);
   tete.append(original, croix);
-  panneau.replaceChildren(tete);
+  const ia = el('div', '', 'ia');
+  panneau.replaceChildren(tete, ia);
   panneau.scrollTop = 0;
   panneau.hidden = false;
+  void proposer(ia, contexte);
   try {
     const { blocs, tournures } = await invoke<Analyse>('analyser_phrase', { texte });
     if (numero !== demande) return;

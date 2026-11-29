@@ -1,4 +1,8 @@
-export interface Mot { texte: string; base: string; lecture: string; nature: string; cliquable: boolean; suru: boolean }
+export type Savoir = 'connu' | 'encours' | 'vu' | 'inconnu' | 'outil';
+export interface Mot { texte: string; base: string; lecture: string; nature: string; cliquable: boolean; suru: boolean;
+  ruby: { texte: string; lecture: string; maitrise: boolean }[];
+  etat: Savoir | null; boite: number | null;
+}
 export interface Ligne { debut: number; fin: number; texte: string; lignes: Mot[][] }
 export interface Candidat { chemin: string; dossier: string; fichier: string }
 export interface Sens { pos: string[]; misc: string[]; gloss: string[] }
@@ -11,3 +15,11 @@ export interface Bloc {
 export interface Analyse { blocs: Bloc[]; tournures: { nom: string; explication: string }[] }
 export interface Episode { numero: number | null; titre: string; video: string | null; sous_titres: boolean }
 export interface Serie { nom: string; episodes: Episode[] }
+export interface EtatKaiwa { configure: boolean; email: string | null }
+export interface Explication { traduction: string; points?: { japonais: string; explication: string }[]; nuance?: string }
+export interface Contexte { serie: string; avant: string[]; phrase: string; apres: string[] }
+export interface Resume { le: number; cartes: number; connues: number; kanji: number }
+export interface Bilan {
+  total: number; connus: number; encours: number; vus: number; inconnus: number;
+  mots: { base: string; lecture: string; sens: { texte: string; anglais: boolean } | null; etat: Savoir; fois: number }[];
+}

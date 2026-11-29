@@ -3,6 +3,28 @@
 Lecteur d'immersion japonaise (usage personnel) : vidéo locale, sous-titres japonais, clic sur un mot pour voir sa
 lecture et son sens, et analyse la grammaire d'une réplique. Application de bureau Tauri (Rust + TypeScript).
 
+## Connaissances, furigana et bilan
+
+Une fois le compte relié (accueil → « Paramètres »), l'app **lit** dans Kaiwa les cartes, les mots des leçons
+commencées et les kanji validés, au lancement et sur « Actualiser ». Rien n'est modifié dans Kaiwa. La copie locale
+(`connaissances.json`) sert hors ligne et disparaît à la déconnexion.
+
+| Couleur | Sens |
+|---|---|
+| blanc | carte à partir de la boîte 4 (réglable) — aussi les mots non classés : noms propres, nombres, hésitations |
+| jaune | carte pas encore à ce niveau |
+| bleu | dans une leçon commencée, sans carte |
+| rouge | ni carte ni leçon |
+| gris | particule ou auxiliaire |
+
+**Furigana** : sur les kanji pas encore validés (règle de Kaiwa : testé dans la banque, 3 réussites sur 2 jours), sur
+tous, ou aucun. Les lectures viennent d'IPADIC et peuvent se tromper (私, 何…).
+
+**Vocabulaire** (sous chaque épisode) : part des mots connus et liste des autres, les plus fréquents d'abord.
+
+Limites : le rapprochement porte sur les mots isolés (les expressions comme どうですか ne sont pas reconnues d'un bloc) ;
+un mot de grammaire absent du vocabulaire des leçons (それ, どう…) apparaît en rouge.
+
 ## Lancer
 
 Prérequis : Node 24+, Rust (`rustup`).
@@ -41,6 +63,22 @@ pendant la lecture. Les `.srt` du même épisode sont cherchés dans le dossier 
 **Analyse de phrase** : règles locales (`src-tauri/src/grammaire.rs`) : rôle des particules, formes verbales et
 tournures courantes, avec le sens JMdict. Elle ne traduit pas la phrase et n'explique que ce qui est listé.
 
+## Explication par l'IA (via Kaiwa)
+
+Dans l'analyse d'une phrase, « Expliquer avec l'IA » donne une traduction et une explication. La demande passe par la
+fonction Edge `sample` de Kaiwa : la clé de l'API Claude reste côté serveur et le plafond mensuel du compte
+s'applique. Niveau `default` (Sonnet), environ 0,01 $ par explication (estimation). La réplique, ses voisines et le nom
+de l'épisode sont envoyés ; rien d'autre.
+
+Première fois sur un ordinateur :
+1. « Choisir le fichier .env.local » de Kaiwa (seules l'adresse et la clé publique sont lues), ou saisir ces deux valeurs.
+2. Saisir son e-mail et demander l'e-mail de connexion (aucun compte n'est créé).
+3. Dans l'e-mail, **copier le lien sans l'ouvrir** et le coller dans l'app (ou le code, si l'e-mail en contient un).
+
+La configuration, la session et le cache des explications sont dans le dossier de configuration de l'app
+(macOS : `~/Library/Application Support/dev.kaiwa.anime/`). La session y est dans un fichier lisible par le seul
+utilisateur, pas dans le trousseau. Une explication déjà obtenue reste disponible hors ligne.
+
 ## Fichiers
 
 - `media/<série>/` : vidéos ; `media/<série>/sous-titres/<source>/` : sous-titres. Ignoré par Git.
@@ -48,7 +86,7 @@ tournures courantes, avec le sens JMdict. Elle ne traduit pas la phrase et n'exp
 
 ## Limites de cette version
 
-Vidéos MP4/MOV/WebM, sous-titres `.srt`. Pas encore : lien avec Kaiwa, `.ass`/`.vtt`, MKV, traduction et explication par IA.
+Vidéos MP4/MOV/WebM, sous-titres `.srt`. Pas encore : `.ass`/`.vtt`, MKV, ajout de cartes depuis la vidéo.
 
 Logo : `swift scripts/logo.swift` puis `npx tauri icon assets/logo.png` (macOS).
 

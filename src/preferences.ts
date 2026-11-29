@@ -1,0 +1,36 @@
+import { ecrire, el, lire } from './outils';
+import type { Mot, Savoir } from './types';
+
+export type Furigana = 'inconnus' | 'toujours' | 'jamais';
+export interface Preferences { furigana: Furigana; couleurs: boolean; seuil: number }
+
+export const preferences = (): Preferences => ({
+  furigana: lire<Furigana>('furigana', 'inconnus'),
+  couleurs: lire('couleurs', true),
+  seuil: lire('seuil-connu', 4),
+});
+
+export const regler = <K extends keyof Preferences>(cle: K, valeur: Preferences[K]) =>
+  ecrire(cle === 'seuil' ? 'seuil-connu' : cle, valeur);
+
+/** Remplit un mot du sous-titre : furigana choisis et classe de couleur. */
+export function afficherMot(element: HTMLElement, mot: Mot) {
+  const { furigana } = preferences();
+  if (mot.etat) element.classList.add(`e-${mot.etat}`);
+  element.append(...mot.ruby.map((r) => {
+    if (!r.lecture || furigana === 'jamais' || (furigana === 'inconnus' && r.maitrise)) return r.texte;
+    const ruby = el('ruby', r.texte);
+    ruby.append(el('rt', r.lecture));
+    return ruby;
+  }));
+}
+
+export const LIBELLES: Record<Exclude<Savoir, 'outil'>, string> = {
+  connu: 'Connu', encours: 'En cours', vu: 'Vu en leçon', inconnu: 'Inconnu',
+};
+
+/** Pastilles expliquant les couleurs, sur fond sombre comme le sous-titre. */
+export const legende = () => [
+  ...Object.entries(LIBELLES).map(([etat, nom]) => el('span', nom, `e-${etat}`)),
+  el('span', 'Particule', 'e-outil'),
+];

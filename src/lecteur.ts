@@ -4,6 +4,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { remplirFiche } from './fiche';
 import { $, ecrire, ecrireReprise, el, lire, lireReprise, nomDe } from './outils';
 import { afficherPhrase } from './phrase';
+import { afficherMot, legende, preferences, regler as preferer, type Furigana } from './preferences';
 import { aLInstant, derniereCommencee, heure, laPlusProche, precedente, suivante } from './repliques';
 import type { Candidat, Ligne, Mot } from './types';
 
@@ -23,8 +24,8 @@ let cheminVideo = '';
 let lignes: Ligne[] = [];
 let decalage = 0; // secondes ajoutées aux temps des sous-titres
 let affichees = '';
-let pauseParReplique = lire('mode-pause', false);
-let masque = lire('mode-masque', false);
+let pauseParReplique = false;
+let masque = false;
 let revelee = -1; // début de la réplique dévoilée en mode masqué
 let arretee = -1; // début de la réplique sur laquelle on s'est déjà arrêté
 let reprendreApresFiche = false;
@@ -73,7 +74,8 @@ function dessiner(force = false) {
 }
 
 function bouton(mot: Mot) {
-  const b = el('span', mot.texte, 'mot');
+  const b = el('span', '', 'mot');
+  afficherMot(b, mot);
   b.addEventListener('click', () => ouvrirFiche(mot, b));
   return b;
 }
@@ -127,7 +129,16 @@ function analyser() {
   fermerFiche(false);
   video.pause();
   dire('');
-  void afficherPhrase(panneauPhrase, cible.map((l) => l.texte).join('\n'), () => { panneauPhrase.hidden = true; });
+  const premier = lignes.indexOf(cible[0]);
+  const dernier = lignes.indexOf(cible[cible.length - 1]);
+  const textes = (l: Ligne[]) => l.map((x) => x.texte);
+  const contexte = {
+    serie: $('titre').textContent ?? '',
+    avant: textes(lignes.slice(Math.max(0, premier - 2), premier)),
+    phrase: textes(cible).join('\n'),
+    apres: textes(lignes.slice(dernier + 1, dernier + 3)),
+  };
+  void afficherPhrase(panneauPhrase, contexte, () => { panneauPhrase.hidden = true; });
 }
 
 /* ---- Liste des répliques ---- */
@@ -239,11 +250,23 @@ function basculerMasque() {
 }
 function basculerReglages(ouvert = reglages.hidden) {
   reglages.hidden = !ouvert;
+  if (ouvert) fermerFiche(false);
   $('btn-reglages').setAttribute('aria-expanded', String(ouvert));
   reveiller();
 }
-function appliquerTaille(valeur: number) {
-  cadre.style.setProperty('--taille', String(valeur));
+/** Reprend les préférences, modifiables ici comme depuis l'accueil. */
+export function appliquerPreferences() {
+  const p = preferences();
+  pauseParReplique = lire('mode-pause', false);
+  masque = lire('mode-masque', false);
+  taille.value = String(lire('taille', 1));
+  cadre.style.setProperty('--taille', taille.value);
+  cadre.classList.toggle('couleurs', p.couleurs);
+  $<HTMLSelectElement>('furigana').value = p.furigana;
+  $<HTMLInputElement>('couleurs').checked = p.couleurs;
+  $('legende').hidden = !p.couleurs;
+  majModes();
+  dessiner(true);
 }
 
 /* ---- Chargement ---- */
@@ -254,7 +277,7 @@ export async function chargerSousTitres(chemin: string) {
   if (!chemin) return dire('Pas de sous-titres : choisis un fichier .srt dans les réglages.');
   dire('Analyse des sous-titres…');
   try {
-    lignes = await invoke<Ligne[]>('charger_sous_titres', { chemin });
+    lignes = await invoke<Ligne[]>('charger_sous_titres', { chemin, seuil: preferences().seuil });
     dire(lignes.length ? '' : 'Aucune réplique trouvée dans ce fichier.');
   } catch (e) {
     dire(String(e));
@@ -265,6 +288,17 @@ export async function chargerSousTitres(chemin: string) {
 
 function proposer(chemin: string, nom: string) {
   if (![...choix.options].some((o) => o.value === chemin)) choix.add(new Option(nom, chemin));
+}
+
+/** Après une lecture de Kaiwa ou un changement de seuil : recolore sans toucher à la lecture. */
+export async function recolorer() {
+  const chemin = choix.value;
+  if (!videoOuverte() || !chemin) return;
+  const nouvelles = await invoke<Ligne[]>('charger_sous_titres', { chemin, seuil: preferences().seuil }).catch(() => null);
+  if (!nouvelles || choix.value !== chemin) return;
+  lignes = nouvelles;
+  construireListe();
+  dessiner(true);
 }
 
 export async function choisirSousTitres(chemin: string) {
@@ -366,9 +400,16 @@ export function initialiser(retour: () => void) {
     if (chemin) await choisirSousTitres(chemin);
   });
   choix.addEventListener('change', async () => { await chargerSousTitres(choix.value); enregistrer(); choix.blur(); });
-  taille.value = String(lire('taille', 1));
-  appliquerTaille(Number(taille.value));
-  taille.addEventListener('input', () => { appliquerTaille(Number(taille.value)); ecrire('taille', Number(taille.value)); });
+  taille.addEventListener('input', () => { ecrire('taille', Number(taille.value)); appliquerPreferences(); });
+  $<HTMLSelectElement>('furigana').addEventListener('change', (e) => {
+    preferer('furigana', (e.target as HTMLSelectElement).value as Furigana);
+    appliquerPreferences();
+  });
+  $('couleurs').addEventListener('change', (e) => {
+    preferer('couleurs', (e.target as HTMLInputElement).checked);
+    appliquerPreferences();
+  });
+  $('legende').replaceChildren(...legende());
   barre.addEventListener('input', () => { arretee = -1; video.currentTime = Number(barre.value); });
   volume.addEventListener('input', () => { video.volume = Number(volume.value); });
 
@@ -394,5 +435,5 @@ export function initialiser(retour: () => void) {
   window.addEventListener('resize', () => fermerFiche(false));
   window.addEventListener('beforeunload', enregistrer);
   setInterval(() => { if (!video.paused) enregistrer(); }, 5000);
-  majModes();
+  appliquerPreferences();
 }

@@ -1,0 +1,147 @@
+import { invoke } from '@tauri-apps/api/core';
+import { open } from '@tauri-apps/plugin-dialog';
+import { ajouterDossier, dossiers, retirerDossier } from './accueil';
+import { connaissancesChangees, deconnecter, derniereErreur, quandConnaissancesChangent, resume, synchroniser } from './connaissances';
+import { connexion } from './explication';
+import { $, ecrire, el, lire } from './outils';
+import { legende, preferences, regler, type Furigana } from './preferences';
+import type { EtatKaiwa } from './types';
+
+interface Suites { dossiers: () => void; affichage: () => void }
+
+function bouton(texte: string, action: () => void, classe = '') {
+  const b = el('button', texte, classe);
+  b.type = 'button';
+  b.addEventListener('click', action);
+  return b;
+}
+
+function selection<T extends string>(libelle: string, valeur: T, options: [T, string][], changer: (v: T) => void) {
+  const label = el('label', libelle);
+  const s = el('select');
+  for (const [v, nom] of options) s.add(new Option(nom, v));
+  s.value = valeur;
+  s.addEventListener('change', () => changer(s.value as T));
+  label.append(s);
+  return label;
+}
+
+function coche(libelle: string, valeur: boolean, changer: (v: boolean) => void) {
+  const label = el('label', '', 'case');
+  const c = el('input');
+  c.type = 'checkbox';
+  c.checked = valeur;
+  c.addEventListener('change', () => changer(c.checked));
+  label.append(c, ` ${libelle}`);
+  return label;
+}
+
+async function compte(zone: HTMLElement) {
+  const { email } = await invoke<EtatKaiwa>('kaiwa_etat');
+  if (!email) {
+    zone.replaceChildren(
+      el('p', 'Relier Kaiwa permet de colorer les mots selon ce que tu connais, et de demander des explications à l’IA.', 'note'),
+      bouton('Se connecter à Kaiwa', () => void connexion(zone, () => void compte(zone)), 'principal'),
+    );
+    return;
+  }
+  const lu = await resume();
+  const erreur = el('p', derniereErreur, 'erreur');
+  const actualiser = bouton('Actualiser', () => {
+    actualiser.disabled = true;
+    actualiser.textContent = 'Lecture de Kaiwa…';
+    void synchroniser().catch(() => {}).then(() => compte(zone));
+  });
+  zone.replaceChildren(
+    el('p', `Connecté : ${email}`),
+    el('p', lu
+      ? `${lu.cartes} cartes, dont ${lu.connues} connues ; ${lu.kanji} kanji validés. Lu le ${new Date(lu.le * 1000).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}.`
+      : 'Tes cartes n’ont pas encore été lues.', 'note'),
+    erreur,
+  );
+  const actions = el('div', '', 'rangee');
+  actions.append(actualiser, bouton('Se déconnecter', () => void deconnecter().then(() => compte(zone))));
+  zone.append(actions, el('p', 'Kaiwa est seulement lu : rien n’y est modifié.', 'note'));
+}
+
+const RACCOURCIS: [string, string][] = [
+  ['Espace', 'Lecture / pause'], ['← →', 'Réplique précédente / suivante'], ['R', 'Réécouter'], ['G', 'Analyser la phrase'],
+  ['T', 'Liste des répliques'], ['P', 'Pause par réplique'], ['M puis V', 'Masquer puis voir le texte'], ['F', 'Plein écran'], ['Échap', 'Fermer'],
+];
+
+let abonne = false;
+
+export async function ouvrirParametres(suites: Suites) {
+  const dialogue = $<HTMLDialogElement>('parametres');
+  const p = preferences();
+  const section = (titre: string, ...enfants: HTMLElement[]) => {
+    const s = el('section');
+    s.append(el('h3', titre), ...enfants);
+    return s;
+  };
+
+  const tete = el('div', '', 'tete');
+  const croix = bouton('×', () => dialogue.close());
+  croix.title = 'Fermer (Échap)';
+  tete.append(el('h2', 'Paramètres'), croix);
+
+  const zoneCompte = el('div', '', 'ia');
+  zoneCompte.id = 'compte';
+
+  const affichage = <T>(changer: (v: T) => void) => (v: T) => { changer(v); suites.affichage(); };
+  const couleurs = el('p', '', 'legende');
+  couleurs.append(...legende());
+  const taille = el('label', 'Taille du texte');
+  const curseur = el('input');
+  Object.assign(curseur, { type: 'range', min: '0.7', max: '1.6', step: '0.1', value: String(lire('taille', 1)) });
+  curseur.addEventListener('input', () => { ecrire('taille', Number(curseur.value)); suites.affichage(); });
+  taille.append(curseur);
+
+  const liste = el('ul', '', 'dossiers');
+  const majDossiers = () => {
+    liste.replaceChildren(...dossiers().map((d) => {
+      const li = el('li');
+      li.append(el('span', d), bouton('Retirer', () => { retirerDossier(d); majDossiers(); suites.dossiers(); }));
+      return li;
+    }));
+    if (!dossiers().length) liste.append(el('li', 'Aucun dossier.', 'note'));
+  };
+  majDossiers();
+
+  const raccourcis = el('dl');
+  for (const [touche, effet] of RACCOURCIS) raccourcis.append(el('dt', touche), el('dd', effet));
+
+  dialogue.replaceChildren(
+    tete,
+    section('Compte Kaiwa', zoneCompte),
+    section('Sous-titres',
+      selection<Furigana>('Furigana', p.furigana, [['inconnus', 'Kanji pas encore validés'], ['toujours', 'Tous les kanji'], ['jamais', 'Aucun']],
+        affichage<Furigana>((v) => regler('furigana', v))),
+      coche('Colorer les mots selon Kaiwa', p.couleurs, affichage<boolean>((v) => regler('couleurs', v))),
+      couleurs,
+      selection('Une carte compte comme connue à partir de la boîte', String(p.seuil), [['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']],
+        (v) => { regler('seuil', Number(v)); connaissancesChangees(); }),
+      taille,
+      coche('Pause après chaque réplique', lire('mode-pause', false), affichage<boolean>((v) => ecrire('mode-pause', v))),
+      coche('Masquer le texte (V pour voir)', lire('mode-masque', false), affichage<boolean>((v) => ecrire('mode-masque', v))),
+    ),
+    section('Dossiers', liste, bouton('Ajouter un dossier', () => void open({ directory: true }).then((d) => {
+      if (!d) return;
+      ajouterDossier(d);
+      majDossiers();
+      suites.dossiers();
+    }))),
+    section('Raccourcis du lecteur', raccourcis),
+  );
+  if (!abonne) {
+    abonne = true;
+    // Un nouveau chiffre dès que la lecture de Kaiwa aboutit, sauf pendant la saisie de la connexion.
+    quandConnaissancesChangent(() => {
+      const zone = document.getElementById('compte');
+      if (dialogue.open && zone && !zone.querySelector('.formulaire')) void compte(zone);
+    });
+  }
+  dialogue.showModal();
+  dialogue.scrollTop = 0;
+  await compte(zoneCompte);
+}

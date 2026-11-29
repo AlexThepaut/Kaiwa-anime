@@ -6,7 +6,9 @@ import '@fontsource/zen-maru-gothic/700.css';
 import '@fontsource/shippori-mincho/700.css';
 import './style.css';
 import { afficherAccueil, ajouterDossier } from './accueil';
-import { choisirSousTitres, initialiser, ouvrirVideo, touches, videoOuverte } from './lecteur';
+import { quandConnaissancesChangent, synchroniser } from './connaissances';
+import { appliquerPreferences, choisirSousTitres, initialiser, ouvrirVideo, recolorer, touches, videoOuverte } from './lecteur';
+import { ouvrirParametres } from './parametres';
 import { $ } from './outils';
 
 const dire = (texte: string) => { $('message-accueil').textContent = texte; };
@@ -27,6 +29,13 @@ async function ajouter(dossier: string) {
 }
 
 initialiser(accueil);
+quandConnaissancesChangent(() => void recolorer());
+$('parametres-accueil').addEventListener('click', () => void ouvrirParametres({
+  dossiers: accueil,
+  affichage: appliquerPreferences,
+}));
+// Relit Kaiwa à chaque lancement si le compte est relié ; hors ligne, la dernière copie sert.
+void invoke<{ email: string | null }>('kaiwa_etat').then(({ email }) => { if (email) void synchroniser().catch(() => {}); });
 
 $('ajouter-dossier').addEventListener('click', async () => {
   const dossier = await open({ directory: true });
@@ -39,6 +48,7 @@ $('ouvrir-video').addEventListener('click', async () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || $('lecteur').hidden) return;
+  if (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.key !== 'Escape') return;
   const action = touches[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!action) return;
   e.preventDefault();

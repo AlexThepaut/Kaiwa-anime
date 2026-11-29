@@ -1,16 +1,21 @@
 mod analyse;
 mod bibliotheque;
+mod connaissances;
 mod dictionnaire;
 mod grammaire;
+mod kaiwa;
 mod sous_titres;
 
 use analyse::{Analyseur, Mot};
 use bibliotheque::{est_video, Serie};
+use connaissances::{Connaissances, Etat as Savoir, Instantane};
 use dictionnaire::{sans_potentiel, Dictionnaire, Entree};
 use grammaire::{Bloc, Tournure};
+use kaiwa::{Config, Etat, Kaiwa};
 use serde::Serialize;
 use sous_titres::{candidats, lire_srt};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{path::BaseDirectory, AppHandle, Manager, State};
 
@@ -127,25 +132,126 @@ fn analyser_phrase(outils: State<Outils>, texte: String) -> Result<Analyse, Stri
     Ok(Analyse { tournures: grammaire::tournures(&mots), blocs })
 }
 
-#[tauri::command(async)]
-fn charger_sous_titres(outils: State<Outils>, chemin: PathBuf) -> Result<Vec<Ligne>, String> {
+fn repliques(chemin: &Path) -> Result<Vec<sous_titres::Replique>, String> {
     if !chemin.extension().is_some_and(|x| x.eq_ignore_ascii_case("srt")) {
         return Err("Pour l'instant, seuls les sous-titres .srt sont pris en charge.".into());
     }
-    let octets = std::fs::read(&chemin).map_err(|e| format!("Lecture impossible : {e}"))?;
+    let octets = std::fs::read(chemin).map_err(|e| format!("Lecture impossible : {e}"))?;
     let contenu = String::from_utf8(octets).map_err(|_| "Le fichier n'est pas en UTF-8.".to_string())?;
+    Ok(lire_srt(&contenu))
+}
+
+fn connaissances(kaiwa: &Kaiwa, seuil: u8) -> Option<Connaissances> {
+    kaiwa.instantane().map(|i| Connaissances::construire(&i, seuil))
+}
+
+#[tauri::command(async)]
+fn charger_sous_titres(outils: State<Outils>, kaiwa: State<Kaiwa>, chemin: PathBuf, seuil: u8) -> Result<Vec<Ligne>, String> {
+    let repliques = repliques(&chemin)?;
+    let savoir = connaissances(&kaiwa, seuil);
     let dico = outils.dico.lock().map_err(|e| e.to_string())?;
-    lire_srt(&contenu)
+    repliques
         .into_iter()
         .map(|r| {
             let lignes = r
                 .texte
                 .lines()
-                .map(|l| outils.analyseur.analyser(l, &|f| dico.existe(f)))
-                .collect::<Result<Vec<_>, _>>()?;
+                .map(|l| {
+                    let mut mots = outils.analyseur.analyser(l, &|f| dico.existe(f))?;
+                    if let Some(s) = &savoir {
+                        s.annoter(&mut mots, &dico);
+                    }
+                    Ok(mots)
+                })
+                .collect::<Result<Vec<_>, String>>()?;
             Ok(Ligne { debut: r.debut, fin: r.fin, lignes, texte: r.texte })
         })
         .collect()
+}
+
+#[derive(Serialize)]
+struct Resume {
+    /// Date de la dernière lecture de Kaiwa (secondes Unix).
+    le: u64,
+    cartes: usize,
+    connues: usize,
+    kanji: usize,
+}
+
+fn resume(i: &Instantane, seuil: u8) -> Resume {
+    Resume {
+        le: i.le,
+        cartes: i.cartes.len(),
+        connues: i.cartes.iter().filter(|c| c.r#box >= seuil).count(),
+        kanji: Connaissances::construire(i, seuil).nombre_kanji_maitrises(),
+    }
+}
+
+#[tauri::command(async)]
+fn connaissances_resume(kaiwa: State<Kaiwa>, seuil: u8) -> Option<Resume> {
+    kaiwa.instantane().map(|i| resume(&i, seuil))
+}
+
+#[tauri::command(async)]
+fn kaiwa_synchroniser(kaiwa: State<Kaiwa>, seuil: u8) -> Result<Resume, String> {
+    kaiwa.synchroniser().map(|i| resume(&i, seuil))
+}
+
+#[derive(Serialize)]
+struct MotBilan {
+    base: String,
+    lecture: String,
+    sens: Option<Sens>,
+    etat: Savoir,
+    fois: usize,
+}
+
+#[derive(Serialize)]
+struct Bilan {
+    /// Occurrences par état (particules et noms propres exclus).
+    total: usize,
+    connus: usize,
+    encours: usize,
+    vus: usize,
+    inconnus: usize,
+    /// Mots pas encore connus, les plus fréquents d'abord.
+    mots: Vec<MotBilan>,
+}
+
+/// Aperçu du vocabulaire d'un épisode avant de le regarder.
+#[tauri::command(async)]
+fn bilan(outils: State<Outils>, kaiwa: State<Kaiwa>, video: PathBuf, choisis: Option<PathBuf>, seuil: u8) -> Result<Bilan, String> {
+    let chemin = choisis
+        .filter(|p| p.is_file())
+        .or_else(|| candidats(&video).into_iter().next())
+        .ok_or("Pas de sous-titres .srt pour cet épisode.")?;
+    let savoir = connaissances(&kaiwa, seuil).ok_or("Connecte-toi à Kaiwa (Réglages) pour faire le bilan.")?;
+    let repliques = repliques(&chemin)?;
+    let dico = outils.dico.lock().map_err(|e| e.to_string())?;
+    let mut compte: HashMap<(String, String), (Savoir, usize)> = HashMap::new();
+    for r in &repliques {
+        for ligne in r.texte.lines() {
+            for mot in outils.analyseur.analyser(ligne, &|f| dico.existe(f))? {
+                let Some(su) = savoir.etat(&mot, &dico).filter(|s| s.etat != Savoir::Outil) else { continue };
+                let base = if mot.suru { format!("{}する", mot.base) } else { mot.base };
+                compte.entry((base, mot.nature)).or_insert((su.etat, 0)).1 += 1;
+            }
+        }
+    }
+    let de = |e: Savoir| compte.values().filter(|v| v.0 == e).map(|v| v.1).sum::<usize>();
+    let (connus, encours, vus, inconnus) = (de(Savoir::Connu), de(Savoir::EnCours), de(Savoir::Vu), de(Savoir::Inconnu));
+    let mut restants: Vec<_> = compte.into_iter().filter(|(_, v)| v.0 != Savoir::Connu).collect();
+    restants.sort_by(|a, b| b.1 .1.cmp(&a.1 .1).then_with(|| a.0.cmp(&b.0)));
+    let mots = restants
+        .into_iter()
+        .map(|((base, nature), (etat, fois))| {
+            let forme = base.strip_suffix("する").filter(|r| !r.is_empty()).unwrap_or(&base);
+            let entree = dico.chercher(forme, &nature, "")?.into_iter().next();
+            let lecture = entree.as_ref().and_then(|e| e.kana.first()).filter(|k| **k != forme).cloned().unwrap_or_default();
+            Ok(MotBilan { sens: entree.as_ref().and_then(premier_sens), base, lecture, etat, fois })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    Ok(Bilan { total: connus + encours + vus + inconnus, connus, encours, vus, inconnus, mots })
 }
 
 #[tauri::command]
@@ -163,6 +269,59 @@ fn chercher(outils: State<Outils>, forme: String, nature: String, lecture: Strin
     Ok(Resultat { potentiel_de: None, entrees })
 }
 
+#[tauri::command(async)]
+fn kaiwa_etat(kaiwa: State<Kaiwa>) -> Etat {
+    kaiwa.etat()
+}
+
+#[tauri::command(async)]
+fn kaiwa_configurer(kaiwa: State<Kaiwa>, url: String, cle: String) -> Result<(), String> {
+    kaiwa.configurer(Config { url, cle })
+}
+
+/// Reprend l'adresse et la clé publique d'un fichier `.env` de Kaiwa choisi par l'utilisateur.
+#[tauri::command(async)]
+fn kaiwa_configurer_depuis_env(kaiwa: State<Kaiwa>, chemin: PathBuf) -> Result<(), String> {
+    let contenu = std::fs::read_to_string(&chemin).map_err(|e| format!("Lecture impossible : {e}"))?;
+    let config = kaiwa::depuis_env(&contenu).ok_or("Ce fichier ne contient pas l'adresse et la clé publique Supabase.")?;
+    kaiwa.configurer(config)
+}
+
+#[tauri::command(async)]
+fn kaiwa_demander_lien(kaiwa: State<Kaiwa>, email: String) -> Result<(), String> {
+    kaiwa.demander_lien(email.trim())
+}
+
+#[tauri::command(async)]
+fn kaiwa_verifier(kaiwa: State<Kaiwa>, email: String, saisie: String) -> Result<Etat, String> {
+    kaiwa.verifier(email.trim(), &saisie)
+}
+
+#[tauri::command(async)]
+fn kaiwa_deconnecter(kaiwa: State<Kaiwa>) {
+    kaiwa.deconnecter()
+}
+
+/// Explication d'une réplique. Avec `cache_seul`, ne contacte aucun serveur.
+#[tauri::command(async)]
+fn expliquer(
+    kaiwa: State<Kaiwa>,
+    serie: String,
+    avant: Vec<String>,
+    phrase: String,
+    apres: Vec<String>,
+    cache_seul: bool,
+) -> Result<Option<serde_json::Value>, String> {
+    let message = kaiwa::message(&serie, &avant, &phrase, &apres);
+    if let Some(reponse) = kaiwa.en_cache(&message) {
+        return Ok(Some(reponse));
+    }
+    if cache_seul {
+        return Ok(None);
+    }
+    kaiwa.demander(&message, kaiwa::SYSTEME, &message).map(Some)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -170,9 +329,27 @@ pub fn run() {
         .setup(|app| {
             let base = app.path().resolve("jmdict.sqlite", BaseDirectory::Resource)?;
             app.manage(Outils { analyseur: Analyseur::new()?, dico: Mutex::new(Dictionnaire::ouvrir(&base)?) });
+            app.manage(Kaiwa::new(app.path().app_config_dir()?));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![ouvrir_video, chemin_au_lancement, bibliotheque, charger_sous_titres, chercher, analyser_phrase])
+        .invoke_handler(tauri::generate_handler![
+            ouvrir_video,
+            chemin_au_lancement,
+            bibliotheque,
+            charger_sous_titres,
+            chercher,
+            analyser_phrase,
+            kaiwa_etat,
+            kaiwa_configurer,
+            kaiwa_configurer_depuis_env,
+            kaiwa_demander_lien,
+            kaiwa_verifier,
+            kaiwa_deconnecter,
+            expliquer,
+            connaissances_resume,
+            kaiwa_synchroniser,
+            bilan
+        ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Kaiwa Anime");
 }

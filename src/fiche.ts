@@ -30,6 +30,13 @@ function article(entree: Entree) {
   return a;
 }
 
+function savoir({ etat, boite }: Mot) {
+  if (etat === 'connu') return `Carte connue (boîte ${boite})`;
+  if (etat === 'encours') return `Carte en cours (boîte ${boite})`;
+  if (etat === 'vu') return 'Vu en leçon, sans carte';
+  return etat === 'inconnu' ? 'Pas dans tes cartes ni tes leçons' : '';
+}
+
 let demande = 0;
 
 /** Remplit la fiche d'un mot. `place` est rappelé après chaque ajout pour la repositionner. */
@@ -51,6 +58,8 @@ export async function remplirFiche(fiche: HTMLElement, mot: Mot, fermer: () => v
 
   const nature = NATURES[mot.nature] ?? mot.nature;
   fiche.replaceChildren(tete, el('p', base !== mot.texte ? `${nature} · forme du dictionnaire : ${base}` : nature, 'forme'));
+  const su = savoir(mot);
+  if (su) fiche.append(el('p', su, `forme savoir ${mot.etat}`));
   fiche.scrollTop = 0;
   fiche.hidden = false;
   place();
