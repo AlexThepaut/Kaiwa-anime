@@ -9,7 +9,8 @@ import { quandDemandeIA } from './explication';
 import { afficherPhrase } from './phrase';
 import { afficherMot, legende, preferences, regler as preferer, type Furigana } from './preferences';
 import { aLInstant, derniereCommencee, heure, laPlusProche, precedente, suivante } from './repliques';
-import type { Candidat, Contexte, Ligne, Mot } from './types';
+import { attendre, avancement, preparer, quandTacheFinie, quandTachesChangent } from './taches';
+import type { Candidat, Contexte, Ligne, Mot, Ouverture } from './types';
 
 const video = $<HTMLVideoElement>('video');
 const cadre = $('cadre');
@@ -46,6 +47,8 @@ let externe: OngletDetache | null = null; // onglet de la fenêtre séparée, nu
 let contexte: Contexte | null = null; // dernière réplique analysée
 let analysee = -1; // début de la réplique analysée
 let effacement = 0;
+let demandee = ''; // vidéo qu'on veut voir, même pendant sa conversion
+let enConversion = false;
 
 const dire = (texte: string) => { $('message').textContent = texte; };
 const maintenant = () => video.currentTime - decalage;
@@ -536,7 +539,7 @@ export async function chargerSousTitres(chemin: string) {
   lignes = [];
   construireListe();
   dessiner(true);
-  if (!chemin) return dire('Pas de sous-titres : choisis un fichier .srt dans les réglages.');
+  if (!chemin) return dire('Pas de sous-titres : choisis un fichier (.srt, .ass, .vtt) dans les réglages.');
   dire('Analyse des sous-titres…');
   try {
     lignes = await invoke<Ligne[]>('charger_sous_titres', { chemin, seuil: preferences().seuil });
@@ -572,11 +575,23 @@ export async function choisirSousTitres(chemin: string) {
 
 export const videoOuverte = () => cheminVideo !== '';
 
+function proposerTout(candidats: Candidat[]) {
+  for (const c of candidats) {
+    const seul = candidats.filter((x) => x.dossier === c.dossier).length === 1;
+    proposer(c.chemin, seul ? c.dossier : `${c.dossier} / ${c.fichier}`);
+  }
+}
+
 export async function ouvrirVideo(chemin: string) {
   enregistrer();
-  const candidats = await invoke<Candidat[]>('ouvrir_video', { chemin });
-  const reprise = lireReprise(chemin);
+  demandee = chemin;
+  let ouverture = await invoke<Ouverture>('ouvrir_video', { chemin });
   cheminVideo = '';
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
+  lignes = [];
+  dessiner(true);
   $('accueil').hidden = true;
   $('lecteur').hidden = false;
   fiche.hidden = true;
@@ -584,16 +599,36 @@ export async function ouvrirVideo(chemin: string) {
   contexte = null;
   vuePhrase.replaceChildren();
   ancrer(null);
+  const nom = nomDe(chemin);
+  $('titre').textContent = nom.replace(/\.[^.]+$/, '').replace(/[\[({][^\])}]*[\])}]/g, '').trim() || nom;
+  if (externe) versPanneau('titre', $('titre').textContent ?? '');
+  document.title = `${$('titre').textContent} · Kaiwa Anime`;
+  reveiller();
+
+  if (!ouverture.lecture) {
+    // Un MKV se convertit d'abord ; il passe devant le reste de la file.
+    enConversion = true;
+    dire('Conversion de la vidéo…');
+    const fin = attendre(chemin);
+    await preparer([{ video: chemin, transcrire: 'non' }], true);
+    const { erreur, annulee } = await fin;
+    if (demandee !== chemin) return;
+    enConversion = false;
+    if (erreur || annulee) return dire(erreur ?? 'Conversion annulée.');
+    ouverture = await invoke<Ouverture>('ouvrir_video', { chemin });
+    if (!ouverture.lecture) return dire('La vidéo convertie est introuvable.');
+    dire('');
+  }
+  enConversion = false;
+  const { lecture, candidats } = ouverture;
+  const reprise = lireReprise(chemin);
 
   choix.replaceChildren(new Option('Aucun', ''));
-  for (const c of candidats) {
-    const seul = candidats.filter((x) => x.dossier === c.dossier).length === 1;
-    proposer(c.chemin, seul ? c.dossier : `${c.dossier} / ${c.fichier}`);
-  }
+  proposerTout(candidats);
   if (reprise.sousTitres) proposer(reprise.sousTitres, nomDe(reprise.sousTitres));
   choix.value = reprise.sousTitres || candidats[0]?.chemin || '';
 
-  video.src = convertFileSrc(chemin);
+  video.src = convertFileSrc(lecture!);
   repeter = false;
   majRepetition();
   oublierRepetee();
@@ -605,16 +640,14 @@ export async function ouvrirVideo(chemin: string) {
     majBarre();
     enregistrer();
   }, { once: true });
-  const nom = nomDe(chemin);
-  $('titre').textContent = nom.replace(/\.[^.]+$/, '').replace(/[\[({][^\])}]*[\])}]/g, '').trim() || nom;
-  if (externe) versPanneau('titre', $('titre').textContent ?? '');
-  document.title = `${$('titre').textContent} · Kaiwa Anime`;
   regler(reprise.decalage ?? 0);
   reveiller();
   await chargerSousTitres(choix.value);
 }
 
 export function fermerVideo() {
+  demandee = '';
+  enConversion = false;
   ancrer(null);
   fermerExterne();
   oublierRepetee();
@@ -683,6 +716,23 @@ export function initialiser(retour: () => void) {
   document.addEventListener('pointerdown', (e) => {
     if (!(e.target as Element).closest('.disposition')) fermerMenu();
   });
+  $('transcrire').addEventListener('click', () => {
+    if (!cheminVideo) return;
+    void preparer([{ video: cheminVideo, transcrire: 'toujours' }]);
+    annoncer('Transcription demandée : elle prend plusieurs minutes');
+  });
+  quandTachesChangent(() => {
+    if (enConversion) dire(avancement(demandee) || 'Conversion de la vidéo…');
+  });
+  // Sous-titres tout juste générés pour l'épisode ouvert : on les propose, et on les charge s'il n'y en avait pas.
+  quandTacheFinie(async ({ video: finie, erreur, annulee }) => {
+    if (finie !== cheminVideo || erreur || annulee) return;
+    const { candidats } = await invoke<Ouverture>('ouvrir_video', { chemin: finie });
+    proposerTout(candidats);
+    const genere = candidats.find((c) => c.dossier === 'whisper');
+    if (genere && (!choix.value || choix.value === genere.chemin)) await choisirSousTitres(genere.chemin);
+    else if (genere) annoncer('Sous-titres générés : à choisir dans les réglages');
+  });
   // Demander une traduction met en pause : la réplique ne doit pas défiler pendant que l'IA répond.
   const arreter = () => { annulerAttente(); video.pause(); montrerEtat(false); };
   quandDemandeIA(arreter);
@@ -707,7 +757,7 @@ export function initialiser(retour: () => void) {
   $('plus-tard').addEventListener('click', () => regler(decalage + 0.5));
   $('sans-decalage').addEventListener('click', () => regler(0));
   $('ouvrir-st').addEventListener('click', async () => {
-    const chemin = await open({ filters: [{ name: 'Sous-titres', extensions: ['srt'] }] });
+    const chemin = await open({ filters: [{ name: 'Sous-titres', extensions: ['srt', 'ass', 'ssa', 'vtt'] }] });
     if (chemin) await choisirSousTitres(chemin);
   });
   choix.addEventListener('change', async () => { await chargerSousTitres(choix.value); enregistrer(); choix.blur(); });

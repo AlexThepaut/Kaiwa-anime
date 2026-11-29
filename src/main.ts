@@ -7,6 +7,7 @@ import '@fontsource/shippori-mincho/700.css';
 import './style.css';
 import { afficherAccueil, ajouterDossier, retourAccueil } from './accueil';
 import { quandConnaissancesChangent, synchroniser } from './connaissances';
+import { suivreTaches } from './taches';
 import { appliquerPreferences, choisirSousTitres, initialiser, ouvrirVideo, recolorer, touches, videoOuverte } from './lecteur';
 import { ouvrirParametres } from './parametres';
 import { $ } from './outils';
@@ -29,6 +30,7 @@ async function ajouter(dossier: string) {
 }
 
 initialiser(accueil);
+void suivreTaches();
 quandConnaissancesChangent(() => void recolorer());
 $('parametres-accueil').addEventListener('click', () => void ouvrirParametres({
   dossiers: accueil,
@@ -42,7 +44,7 @@ $('ajouter-dossier').addEventListener('click', async () => {
   if (dossier) await ajouter(dossier);
 });
 $('ouvrir-video').addEventListener('click', async () => {
-  const chemin = await open({ filters: [{ name: 'Vidéo', extensions: ['mp4', 'm4v', 'mov', 'webm'] }] });
+  const chemin = await open({ filters: [{ name: 'Vidéo', extensions: ['mp4', 'm4v', 'mov', 'webm', 'mkv'] }] });
   if (chemin) await ouvrir(chemin);
 });
 
@@ -64,10 +66,10 @@ document.addEventListener('keydown', (e) => {
 void getCurrentWebview().onDragDropEvent(async ({ payload }) => {
   if (payload.type !== 'drop' || !payload.paths[0]) return;
   const chemin = payload.paths[0];
-  if (/\.srt$/i.test(chemin)) {
+  if (/\.(srt|ass|ssa|vtt)$/i.test(chemin)) {
     if (videoOuverte()) await choisirSousTitres(chemin);
     else dire('Ouvre d’abord la vidéo, puis dépose les sous-titres.');
-  } else if (/\.(mp4|m4v|mov|webm)$/i.test(chemin)) {
+  } else if (/\.(mp4|m4v|mov|webm|mkv)$/i.test(chemin)) {
     await ouvrir(chemin);
   } else {
     await ajouter(chemin);

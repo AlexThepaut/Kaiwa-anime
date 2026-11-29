@@ -6,3 +6,4 @@ src-tauri/target/
 src-tauri/gen/
 src-tauri/ressources/
 .DS_Store
+src-tauri/binaries/

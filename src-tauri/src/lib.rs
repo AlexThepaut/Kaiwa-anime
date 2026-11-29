@@ -6,6 +6,8 @@ mod envois;
 mod grammaire;
 mod kaiwa;
 mod lecons;
+mod medias;
+mod taches;
 mod sous_titres;
 
 use analyse::{Analyseur, Mot};
@@ -16,11 +18,12 @@ use envois::{Attente, Issue, NouvelleCarte};
 use grammaire::{Bloc, Tournure};
 use kaiwa::{Config, Etat, Kaiwa};
 use lecons::{Cours, Point};
+use taches::{Demande, Resume as ResumeTaches, Taches};
 use serde::Serialize;
-use sous_titres::{candidats, lire_srt};
+use sous_titres::candidats;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{path::BaseDirectory, AppHandle, Manager, State};
 
 struct Outils {
@@ -53,24 +56,109 @@ struct Ligne {
     points: Vec<&'static str>,
 }
 
+#[derive(Serialize)]
+struct Ouverture {
+    /// Fichier à donner au lecteur ; absent tant qu'un MKV n'est pas converti.
+    lecture: Option<PathBuf>,
+    candidats: Vec<Candidat>,
+}
+
 /// Autorise la lecture d'une vidéo choisie et propose les sous-titres du même épisode.
-#[tauri::command]
-fn ouvrir_video(app: AppHandle, chemin: PathBuf) -> Result<Vec<Candidat>, String> {
+#[tauri::command(async)]
+fn ouvrir_video(app: AppHandle, chemin: PathBuf) -> Result<Ouverture, String> {
     if !est_video(&chemin) {
-        return Err("Format vidéo non pris en charge (MP4, M4V, MOV ou WebM).".into());
+        return Err("Format vidéo non pris en charge (MP4, M4V, MOV, WebM ou MKV).".into());
     }
     if !chemin.is_file() {
         return Err(format!("Fichier introuvable : {}", chemin.display()));
     }
-    app.asset_protocol_scope().allow_file(&chemin).map_err(|e| e.to_string())?;
-    Ok(candidats(&chemin)
-        .into_iter()
-        .map(|p| {
-            let dossier = p.parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
-            let fichier = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            Candidat { chemin: p, dossier, fichier }
-        })
-        .collect())
+    let preparee = if medias::a_convertir(&chemin) {
+        let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("videos");
+        medias::deja_preparee(&chemin, &cache).map(|p| (p.mp4, p.sous_titres))
+    } else {
+        Some((chemin.clone(), Vec::new()))
+    };
+    let (lecture, sortis) = match preparee {
+        Some((l, s)) => (Some(l), s),
+        None => (None, Vec::new()),
+    };
+    if let Some(l) = &lecture {
+        app.asset_protocol_scope().allow_file(l).map_err(|e| e.to_string())?;
+    }
+    let candidat = |p: PathBuf, dossier: Option<&str>| {
+        let parent = p.parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+        let fichier = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        Candidat { dossier: dossier.map_or(parent, str::to_string), fichier, chemin: p }
+    };
+    // Les pistes japonaises du MKV d'abord.
+    let candidats = sortis.into_iter().map(|p| candidat(p, Some("intégrés au MKV"))).chain(candidats(&chemin).into_iter().map(|p| candidat(p, None))).collect();
+    Ok(Ouverture { lecture, candidats })
+}
+
+/// Image d'une vidéo que la fenêtre ne sait pas décoder.
+#[tauri::command(async)]
+fn vignette_video(chemin: PathBuf, instant: Option<f64>, largeur: u32) -> Result<String, String> {
+    if !est_video(&chemin) {
+        return Err("Vidéo introuvable.".into());
+    }
+    medias::vignette(&chemin, instant, largeur)
+}
+
+#[tauri::command]
+fn preparer(app: AppHandle, taches: State<Arc<Taches>>, demandes: Vec<Demande>, devant: bool) {
+    taches.ajouter(&app, demandes.into_iter().filter(|d| est_video(&d.video)).collect(), devant);
+}
+
+#[tauri::command]
+fn annuler_taches(app: AppHandle, taches: State<Arc<Taches>>, video: Option<PathBuf>) {
+    taches.annuler(&app, video);
+}
+
+#[tauri::command]
+fn etat_taches(taches: State<Arc<Taches>>) -> ResumeTaches {
+    taches.resume()
+}
+
+fn est_modele(p: &Path) -> bool {
+    p.is_file() && p.file_name().is_some_and(|n| n.to_string_lossy().starts_with("ggml-") && n.to_string_lossy().ends_with(".bin"))
+}
+
+/// Modèle de transcription, fourni à part : celui choisi, sinon un `ggml-*.bin` dans le dossier de l'app ou à côté du programme.
+pub(crate) fn modele(app: &AppHandle) -> Option<PathBuf> {
+    let config = app.path().app_config_dir().ok()?;
+    if let Some(choisi) = std::fs::read_to_string(config.join("modele.txt")).ok().map(PathBuf::from).filter(|p| p.is_file()) {
+        return Some(choisi);
+    }
+    let programme = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let dossiers = [Some(config.join("modeles")), programme.as_ref().map(|d| d.join("modeles")), programme];
+    dossiers.into_iter().flatten().find_map(|d| {
+        let mut trouves: Vec<PathBuf> = std::fs::read_dir(d).ok()?.flatten().map(|e| e.path()).filter(|p| est_modele(p)).collect();
+        trouves.sort();
+        trouves.into_iter().next()
+    })
+}
+
+#[derive(Serialize)]
+struct Modele {
+    chemin: Option<PathBuf>,
+    /// Dossier où déposer le modèle.
+    dossier: PathBuf,
+}
+
+#[tauri::command(async)]
+fn modele_etat(app: AppHandle) -> Result<Modele, String> {
+    let dossier = app.path().app_config_dir().map_err(|e| e.to_string())?.join("modeles");
+    Ok(Modele { chemin: modele(&app), dossier })
+}
+
+#[tauri::command(async)]
+fn choisir_modele(app: AppHandle, chemin: PathBuf) -> Result<(), String> {
+    if !est_modele(&chemin) {
+        return Err("Choisis un modèle whisper.cpp (fichier ggml-….bin).".into());
+    }
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&config).map_err(|e| e.to_string())?;
+    std::fs::write(config.join("modele.txt"), chemin.to_string_lossy().as_bytes()).map_err(|e| e.to_string())
 }
 
 /// Autorise la lecture d'une vidéo de la bibliothèque, le temps d'en tirer une vignette.
@@ -151,12 +239,7 @@ fn analyser_phrase(outils: State<Outils>, kaiwa: State<Kaiwa>, texte: String) ->
 }
 
 fn repliques(chemin: &Path) -> Result<Vec<sous_titres::Replique>, String> {
-    if !chemin.extension().is_some_and(|x| x.eq_ignore_ascii_case("srt")) {
-        return Err("Pour l'instant, seuls les sous-titres .srt sont pris en charge.".into());
-    }
-    let octets = std::fs::read(chemin).map_err(|e| format!("Lecture impossible : {e}"))?;
-    let contenu = String::from_utf8(octets).map_err(|_| "Le fichier n'est pas en UTF-8.".to_string())?;
-    Ok(lire_srt(&contenu))
+    sous_titres::lire(chemin)
 }
 
 fn connaissances(kaiwa: &Kaiwa, outils: &Outils, seuil: u8) -> Result<Option<Connaissances>, String> {
@@ -275,7 +358,7 @@ fn bilan(outils: State<Outils>, kaiwa: State<Kaiwa>, video: PathBuf, choisis: Op
     let chemin = choisis
         .filter(|p| p.is_file())
         .or_else(|| candidats(&video).into_iter().next())
-        .ok_or("Pas de sous-titres .srt pour cet épisode.")?;
+        .ok_or("Pas de sous-titres pour cet épisode.")?;
     let savoir = connaissances(&kaiwa, &outils, seuil)?.ok_or("Connecte-toi à Kaiwa (Paramètres) pour faire le bilan.")?;
     let repliques = repliques(&chemin)?;
     let compte = compter(&outils, &savoir, &repliques)?;
@@ -418,6 +501,10 @@ pub fn run() {
             let base = app.path().resolve("jmdict.sqlite", BaseDirectory::Resource)?;
             app.manage(Outils { analyseur: Analyseur::new()?, dico: Mutex::new(Dictionnaire::ouvrir(&base)?) });
             app.manage(Kaiwa::new(app.path().app_config_dir()?));
+            let taches = Arc::new(Taches::default());
+            app.manage(taches.clone());
+            let poignee = app.handle().clone();
+            std::thread::spawn(move || taches.executer(&poignee));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -441,7 +528,13 @@ pub fn run() {
             envois_en_attente,
             bilan,
             parts,
-            marquer
+            marquer,
+            vignette_video,
+            preparer,
+            annuler_taches,
+            etat_taches,
+            modele_etat,
+            choisir_modele
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de Kaiwa Anime");

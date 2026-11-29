@@ -73,6 +73,25 @@ const RACCOURCIS: [string, string][] = [
   ['T', 'Liste des répliques'], ['P', 'Pause par réplique'], ['M puis V', 'Masquer puis voir le texte'], ['F', 'Plein écran'], ['Échap', 'Fermer'],
 ];
 
+async function transcription(zone: HTMLElement) {
+  const { chemin, dossier } = await invoke<{ chemin: string | null; dossier: string }>('modele_etat');
+  const erreur = el('p', '', 'erreur');
+  const choisir = bouton('Choisir le modèle…', () => void open({ title: 'Modèle whisper.cpp', filters: [{ name: 'Modèle', extensions: ['bin'] }] })
+    .then(async (fichier) => {
+      if (!fichier) return;
+      await invoke('choisir_modele', { chemin: fichier });
+      await transcription(zone);
+    })
+    .catch((e) => { erreur.textContent = String(e); }));
+  zone.replaceChildren(
+    el('p', chemin ? `Modèle : ${chemin}` : 'Aucun modèle trouvé.'),
+    el('p', chemin
+      ? 'La transcription se fait sur cet ordinateur, sans rien envoyer. Elle contient des erreurs.'
+      : `Le modèle est fourni à part : télécharge ggml-large-v3-turbo-q5_0.bin (547 Mo) sur huggingface.co/ggerganov/whisper.cpp, puis choisis-le ou dépose-le dans ${dossier}.`, 'note'),
+    choisir, erreur,
+  );
+}
+
 let abonne = false;
 
 export async function ouvrirParametres(suites: Suites) {
@@ -89,6 +108,7 @@ export async function ouvrirParametres(suites: Suites) {
   croix.title = 'Fermer (Échap)';
   tete.append(el('h2', 'Paramètres'), croix);
 
+  const zoneModele = el('div', '', 'ia');
   const zoneCompte = el('div', '', 'ia');
   zoneCompte.id = 'compte';
 
@@ -118,6 +138,7 @@ export async function ouvrirParametres(suites: Suites) {
   dialogue.replaceChildren(
     tete,
     section('Compte Kaiwa', zoneCompte),
+    section('Transcription (Whisper)', zoneModele),
     section('Sous-titres',
       selection<Furigana>('Furigana', p.furigana, [['inconnus', 'Kanji pas encore validés'], ['toujours', 'Tous les kanji'], ['jamais', 'Aucun']],
         affichage<Furigana>((v) => regler('furigana', v))),
@@ -148,5 +169,6 @@ export async function ouvrirParametres(suites: Suites) {
   }
   dialogue.showModal();
   dialogue.scrollTop = 0;
+  void transcription(zoneModele);
   await compte(zoneCompte);
 }

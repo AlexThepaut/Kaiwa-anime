@@ -34,6 +34,8 @@ function noire(dessin: CanvasRenderingContext2D, l: number, h: number) {
 }
 
 async function capturer(chemin: string, instant: number | null, largeur: number) {
+  // La fenêtre ne décode pas le MKV : ffmpeg tire l'image.
+  if (/\.mkv$/i.test(chemin)) return invoke<string>('vignette_video', { chemin, instant, largeur });
   await invoke('autoriser_video', { chemin });
   const video = document.createElement('video');
   video.muted = true;

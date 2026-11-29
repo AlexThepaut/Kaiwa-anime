@@ -1,4 +1,4 @@
-//! Lecture des sous-titres `.srt` et recherche du fichier qui correspond à un épisode.
+//! Lecture des sous-titres `.srt`, `.vtt`, `.ass` / `.ssa` et recherche du fichier qui correspond à un épisode.
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -10,17 +10,55 @@ pub struct Replique {
     pub texte: String,
 }
 
-fn temps(s: &str) -> Option<f64> {
-    let s = s.trim().replace(',', ".");
-    let mut parts = s.split(':');
-    let h: f64 = parts.next()?.parse().ok()?;
-    let m: f64 = parts.next()?.parse().ok()?;
-    let sec: f64 = parts.next()?.parse().ok()?;
-    Some(h * 3600.0 + m * 60.0 + sec)
+pub const EXTENSIONS: [&str; 4] = ["srt", "ass", "ssa", "vtt"];
+
+pub fn est_sous_titres(p: &Path) -> bool {
+    p.extension().is_some_and(|x| EXTENSIONS.iter().any(|e| x.eq_ignore_ascii_case(e)))
 }
 
-/// Retire les balises `<i>`, `<font …>` et les codes `{\an8}`.
+/// UTF-8, ou UTF-16 signalé par sa marque d'ordre des octets.
+fn decoder(octets: &[u8]) -> Result<String, String> {
+    let utf16 = |paire: fn([u8; 2]) -> u16| {
+        let unites: Vec<u16> = octets[2..].chunks_exact(2).map(|c| paire([c[0], c[1]])).collect();
+        String::from_utf16(&unites).map_err(|_| "Le fichier UTF-16 est illisible.".to_string())
+    };
+    match octets {
+        [0xFF, 0xFE, ..] => utf16(u16::from_le_bytes),
+        [0xFE, 0xFF, ..] => utf16(u16::from_be_bytes),
+        _ => String::from_utf8(octets.to_vec()).map_err(|_| "Le fichier n'est ni en UTF-8 ni en UTF-16.".to_string()),
+    }
+}
+
+/// Répliques d'un fichier de sous-titres, d'après son extension.
+pub fn lire(chemin: &Path) -> Result<Vec<Replique>, String> {
+    let extension = chemin.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if !EXTENSIONS.contains(&extension.as_str()) {
+        return Err("Sous-titres pris en charge : .srt, .vtt, .ass et .ssa.".into());
+    }
+    let contenu = decoder(&std::fs::read(chemin).map_err(|e| format!("Lecture impossible : {e}"))?)?;
+    Ok(match extension.as_str() {
+        "ass" | "ssa" => lire_ass(&contenu),
+        _ => lire_srt(&contenu),
+    })
+}
+
+/// « 01:02:03,456 » (SRT), « 02:03.456 » (VTT) ou « 1:02:03.45 » (ASS).
+fn temps(s: &str) -> Option<f64> {
+    let s = s.trim().replace(',', ".");
+    let parts: Vec<&str> = s.split(':').collect();
+    if !(2..=3).contains(&parts.len()) {
+        return None;
+    }
+    parts.iter().try_fold(0.0, |total, p| p.parse::<f64>().ok().map(|v| total * 60.0 + v))
+}
+
+/// Retire les balises `<i>`, `<font …>`, `<v Nom>`, les lectures `<rt>` et les codes `{\an8}`.
 fn nettoyer(ligne: &str) -> String {
+    let mut ligne = ligne.to_string();
+    while let Some(debut) = ligne.find("<rt>") {
+        let fin = ligne[debut..].find("</rt>").map_or(ligne.len(), |f| debut + f + 5);
+        ligne.replace_range(debut..fin, "");
+    }
     let mut out = String::new();
     let mut fermant: Option<char> = None;
     for c in ligne.chars() {
@@ -32,7 +70,8 @@ fn nettoyer(ligne: &str) -> String {
             None => out.push(c),
         }
     }
-    out.replace("\\N", " ").trim().to_string()
+    let out = out.replace("\\N", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&lrm;", "").replace("&rlm;", "").replace("&amp;", "&");
+    out.trim().to_string()
 }
 
 /// Génériques de l'équipe de sous-titrage (chinois, adresses web) glissés parmi les répliques.
@@ -65,6 +104,106 @@ pub fn lire_srt(contenu: &str) -> Vec<Replique> {
     repliques
 }
 
+fn japonais(s: &str) -> bool {
+    s.chars().any(|c| matches!(c, 'ぁ'..='ゖ' | 'ァ'..='ヺ' | '一'..='龯' | '々' | 'ｦ'..='ﾟ'))
+}
+
+/// Mots d'un nom de style : « OP_JP » → op, jp.
+fn mots_de_style(style: &str) -> Vec<String> {
+    style
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .map(|m| m.trim_end_matches(|c: char| c.is_ascii_digit()).to_string())
+        .filter(|m| !m.is_empty())
+        .collect()
+}
+
+fn a_un_mot(style: &str, mots: &[&str]) -> bool {
+    mots_de_style(style).iter().any(|m| mots.contains(&m.as_str()))
+}
+
+/// Styles qui ne portent pas de dialogue : panneaux, génériques, titres, notes, karaoké.
+fn hors_dialogue(style: &str) -> bool {
+    let bas = style.to_lowercase();
+    a_un_mot(style, &["op", "ed", "sign", "signs", "title", "titles", "note", "notes", "staff", "credit", "credits", "screen", "song", "lyrics"])
+        || ["karaoke", "タイトル", "画面", "歌詞", "注釈", "标题", "注释", "片头", "片尾", "广告", "制作", "tittle", "title"].iter().any(|m| bas.contains(m))
+}
+
+/// Texte d'une ligne ASS sans ses codes `{…}`.
+fn texte_ass(brut: &str) -> String {
+    let mut out = String::new();
+    let mut dans = false;
+    for c in brut.chars() {
+        match c {
+            '{' => dans = true,
+            '}' => dans = false,
+            c if !dans => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("\\N", "\n").replace("\\n", " ").replace("\\h", " ").lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+/// Dialogue d'un fichier ASS / SSA. Dans un fichier bilingue, seul le japonais est gardé.
+pub fn lire_ass(contenu: &str) -> Vec<Replique> {
+    struct Ligne {
+        style: String,
+        placee: bool,
+        replique: Replique,
+    }
+    let mut colonnes: Vec<String> = Vec::new();
+    let mut dans_evenements = false;
+    let mut lignes = Vec::new();
+    for l in contenu.trim_start_matches('\u{feff}').lines() {
+        let l = l.trim();
+        if l.starts_with('[') {
+            dans_evenements = l.eq_ignore_ascii_case("[events]");
+            continue;
+        }
+        if !dans_evenements {
+            continue;
+        }
+        if let Some(format) = l.strip_prefix("Format:") {
+            colonnes = format.split(',').map(|c| c.trim().to_lowercase()).collect();
+            continue;
+        }
+        let Some(valeurs) = l.strip_prefix("Dialogue:") else { continue };
+        // Le texte est la dernière colonne : ses virgules lui appartiennent.
+        let champs: Vec<&str> = valeurs.splitn(colonnes.len().max(1), ',').collect();
+        let champ = |nom: &str| colonnes.iter().position(|c| c == nom).and_then(|i| champs.get(i)).map(|v| v.trim());
+        let (Some(debut), Some(fin), Some(brut)) = (champ("start").and_then(temps), champ("end").and_then(temps), champ("text")) else { continue };
+        let style = champ("style").unwrap_or("").to_string();
+        // Dessins vectoriels et karaoké syllabe par syllabe : jamais du dialogue.
+        if brut.contains("\\p1") || brut.contains("\\k") || brut.contains("\\K") || hors_dialogue(&style) {
+            continue;
+        }
+        let texte = texte_ass(brut);
+        if fin > debut && japonais(&texte) && !est_generique(&texte) {
+            let placee = brut.contains("\\pos(") || brut.contains("\\move(");
+            lignes.push(Ligne { style, placee, replique: Replique { debut, fin, texte } });
+        }
+    }
+    // Un texte placé à l'écran est d'ordinaire un panneau ; sauf si presque tout le fichier est placé.
+    if lignes.iter().filter(|l| l.placee).count() * 2 < lignes.len() {
+        lignes.retain(|l| !l.placee);
+    }
+    // Les noms chinois et japonais se collent au reste (« 白熊日文 ») : on les cherche n'importe où.
+    let japonaise = |style: &str| {
+        a_un_mot(style, &["jp", "ja", "jpn", "jap", "japanese"]) || ["日文", "日语", "日語", "日本語"].iter().any(|m| style.contains(m))
+    };
+    let chinoise = |style: &str| a_un_mot(style, &["ch", "chs", "cht", "chi", "chn", "zh", "sc", "tc", "cn"]) || style.contains("中文");
+    if lignes.iter().any(|l| japonaise(&l.style)) {
+        lignes.retain(|l| japonaise(&l.style));
+    } else {
+        lignes.retain(|l| !chinoise(&l.style));
+    }
+    let mut repliques: Vec<Replique> = lignes.into_iter().map(|l| l.replique).collect();
+    repliques.sort_by(|a, b| a.debut.total_cmp(&b.debut));
+    // Calques superposés (contour, ombre) : une même réplique répétée.
+    repliques.dedup_by(|a, b| a.debut == b.debut && a.texte == b.texte);
+    repliques
+}
+
 /// Numéro d'épisode d'un nom de fichier : « - 01 » ou « E01 », hors crochets (résolution, codecs).
 pub fn numero_episode(nom: &str) -> Option<u32> {
     let mut hors = String::new();
@@ -93,13 +232,13 @@ fn parcourir(dossier: &Path, profondeur: u8, trouves: &mut Vec<PathBuf>) {
         let p = e.path();
         if p.is_dir() && profondeur > 0 {
             parcourir(&p, profondeur - 1, trouves);
-        } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("srt")) {
+        } else if est_sous_titres(&p) {
             trouves.push(p);
         }
     }
 }
 
-/// Fichiers `.srt` voisins de la vidéo (même dossier et sous-dossiers) pour le même épisode,
+/// Fichiers de sous-titres voisins de la vidéo (même dossier et sous-dossiers) pour le même épisode,
 /// du plus probable au moins probable.
 pub fn candidats(video: &Path) -> Vec<PathBuf> {
     let (Some(dossier), Some(stem)) = (video.parent(), video.file_stem().map(|s| s.to_string_lossy().to_string())) else {
@@ -110,10 +249,13 @@ pub fn candidats(video: &Path) -> Vec<PathBuf> {
     parcourir(dossier, 2, &mut tous);
     let rang = |p: &PathBuf| {
         let chemin = p.to_string_lossy().to_lowercase();
-        if p.file_stem().is_some_and(|s| s.to_string_lossy() == stem) {
+        if p.file_stem().is_some_and(|s| s.to_string_lossy() == stem) && !chemin.contains("whisper") {
             0
         } else if chemin.contains("fixed") {
             1
+        } else if chemin.contains("whisper") {
+            // Une transcription automatique passe après tout sous-titre fait à la main.
+            3
         } else {
             2
         }
@@ -143,6 +285,94 @@ mod tests {
     fn generique_de_fansub_ignore() {
         let srt = "1\n00:00:01,000 --> 00:00:02,000\n本字幕由諸神字幕組出品\n\n2\n00:00:03,000 --> 00:00:04,000\nはい\n";
         assert_eq!(lire_srt(srt).len(), 1);
+    }
+
+    #[test]
+    fn vtt_avec_balises_et_temps_courts() {
+        let vtt = "WEBVTT\n\nNOTE ceci n'est pas une réplique\n\nintro\n00:04.000 --> 00:06.500 line:80%\n<v Panda><ruby>笹<rt>ささ</rt></ruby>をください &amp; 水も\n\n01:00:00.000 --> 01:00:01.000\nはい\n";
+        let r = lire_srt(vtt);
+        assert_eq!(r[0], Replique { debut: 4.0, fin: 6.5, texte: "笹をください & 水も".into() });
+        assert_eq!(r[1].debut, 3600.0);
+    }
+
+    const ASS: &str = "\u{feff}[Script Info]\nTitle: x\n[V4+ Styles]\nFormat: Name\nStyle: Default\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n";
+
+    fn ass(lignes: &[&str]) -> Vec<String> {
+        let contenu = ASS.to_string() + &lignes.iter().map(|l| format!("{l}\n")).collect::<String>();
+        lire_ass(&contenu).into_iter().map(|r| r.texte).collect()
+    }
+
+    #[test]
+    fn ass_ne_garde_que_le_dialogue() {
+        let r = ass(&[
+            "Dialogue: 0,0:00:05.00,0:00:07.00,Default,,0,0,0,,{\\i1}笹を、ください{\\i0}\\Nはい, どうぞ",
+            "Dialogue: 1,0:00:05.00,0:00:07.00,Default,,0,0,0,,笹を、ください\\Nはい, どうぞ",
+            "Dialogue: 0,0:00:01.00,0:00:02.00,OP_JP,,0,0,0,,オープニングの歌",
+            "Dialogue: 0,0:00:02.00,0:00:03.00,Sign,,0,0,0,,しろくまカフェ",
+            "Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,{\\pos(10,20)}看板",
+            "Dialogue: 0,0:00:04.00,0:00:04.50,Default,,0,0,0,,{\\k20}か{\\k30}ら",
+            "Dialogue: 0,0:00:06.00,0:00:06.50,Default,,0,0,0,,{\\p1}m 0 0 l 10 10{\\p0}",
+            "Comment: 0,0:00:08.00,0:00:09.00,Default,,0,0,0,,コメント",
+            "Dialogue: 0,0:00:09.00,0:00:10.00,Default,,0,0,0,,only english",
+        ]);
+        assert_eq!(r, ["笹を、ください\nはい, どうぞ"]);
+    }
+
+    #[test]
+    fn ass_bilingue_garde_le_japonais() {
+        let r = ass(&[
+            "Dialogue: 0,0:00:01.00,0:00:02.00,Dial-CHS,,0,0,0,,请给我竹子",
+            "Dialogue: 0,0:00:01.00,0:00:02.00,Dial-JP,,0,0,0,,大丈夫",
+        ]);
+        assert_eq!(r, ["大丈夫"]);
+    }
+
+    #[test]
+    fn ass_styles_colles_au_nom_de_la_serie() {
+        let r = ass(&[
+            "Dialogue: 0,0:00:01.00,0:00:02.00,白熊中文,,0,0,0,,来了",
+            "Dialogue: 0,0:00:01.00,0:00:02.00,白熊日文,,0,0,0,,はい",
+            "Dialogue: 0,0:00:03.00,0:00:04.00,片尾曲,,0,0,0,,エンディングの歌",
+            "Dialogue: 0,0:00:05.00,0:00:06.00,白熊制作成员,,0,0,0,,翻訳した人",
+        ]);
+        assert_eq!(r, ["はい"]);
+    }
+
+    #[test]
+    fn utf16_reconnu() {
+        let octets: Vec<u8> = [0xFF, 0xFE].into_iter().chain("はい".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        assert_eq!(decoder(&octets).unwrap(), "はい");
+        assert!(decoder(&[0x82, 0xA0]).is_err());
+    }
+
+    /// Passe en revue de vrais fichiers : KAIWA_ST=dossier cargo test fichiers_reels -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn fichiers_reels() {
+        let mut tous = Vec::new();
+        parcourir(Path::new(&std::env::var("KAIWA_ST").expect("KAIWA_ST")), 3, &mut tous);
+        tous.sort();
+        let mut bilan: std::collections::BTreeMap<String, (usize, usize, usize, usize)> = Default::default();
+        for p in &tous {
+            let cle = format!("{}/{}", p.parent().unwrap().file_name().unwrap().to_string_lossy(), p.extension().unwrap().to_string_lossy());
+            let e = bilan.entry(cle).or_insert((0, usize::MAX, 0, 0));
+            match lire(p) {
+                Ok(r) => {
+                    e.0 += 1;
+                    e.1 = e.1.min(r.len());
+                    e.2 = e.2.max(r.len());
+                }
+                Err(_) => e.3 += 1,
+            }
+        }
+        println!("dossier : (lus, min répliques, max, illisibles)\n{bilan:#?}");
+        if let Ok(v) = std::env::var("KAIWA_VOIR") {
+            let r = lire(Path::new(&v)).unwrap();
+            println!("{} répliques", r.len());
+            for x in r.iter().take(12).chain(r.iter().rev().take(5)) {
+                println!("{:8.2} {}", x.debut, x.texte.replace('\n', " ⏎ "));
+            }
+        }
     }
 
     #[test]

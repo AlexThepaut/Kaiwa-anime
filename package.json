@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dico": "node scripts/construire-dico.mjs",
+    "outils": "node scripts/outils.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",

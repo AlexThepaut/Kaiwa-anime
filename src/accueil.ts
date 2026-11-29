@@ -4,6 +4,7 @@ import { preferences } from './preferences';
 import { $, ecrire, el, lire, lireReprise, nomDe } from './outils';
 import { heure } from './repliques';
 import type { Episode, Part, Serie } from './types';
+import { aConvertir, avancement, preparer, quandTacheFinie, quandTachesChangent, type Demande } from './taches';
 import { vignette } from './vignettes';
 
 export const dossiers = () => lire<string[]>('dossiers', []);
@@ -44,8 +45,13 @@ function etat(f: Fiche) {
   if (!f.episode.video) return 'Vidéo absente';
   if (f.fini) return 'Regardé';
   if (f.entame) return `Reprendre à ${heure(f.position)}`;
-  return f.aSousTitres ? '' : 'Pas de sous-titres';
+  if (f.aSousTitres) return '';
+  return aConvertir(f.episode.video) ? 'À préparer' : 'Pas de sous-titres';
 }
+
+/** Ce qu'il faudrait préparer avant de regarder : conversion d'un MKV, transcription faute de sous-titres. */
+const aPreparer = (f: Fiche) => !!f.episode.video && (!f.aSousTitres || aConvertir(f.episode.video));
+const demandeDe = (f: Fiche): Demande => ({ video: f.episode.video!, transcrire: f.aSousTitres ? 'non' : 'si-absent' });
 
 function avance(f: Fiche) {
   const barre = el('span', '', 'avance');
@@ -117,11 +123,12 @@ function une(f: Fiche, ouvrir: Ouvrir, titre = f.episode.titre, surtitre = f.ser
     const reste = Math.max(1, Math.round((f.duree - f.position) / 60));
     texte.append(el('p', `Tu t’es arrêté à ${heure(f.position)} · encore ${reste} min`), avance(f));
   } else {
-    texte.append(el('p', f.aSousTitres ? 'Prêt à regarder' : 'Pas de sous-titres .srt'));
+    texte.append(el('p', f.aSousTitres ? 'Prêt à regarder' : 'Pas de sous-titres'));
   }
   const actions = el('div', '', 'actions');
   actions.append(bouton(f.entame ? '▶ Reprendre' : '▶ Regarder', 'jouer-une', () => ouvrir(video)));
   if (f.aSousTitres) actions.append(vocabulaire(f, ouvrir, ''));
+  else actions.append(bouton('Générer les sous-titres', '', () => void preparer([demandeDe(f)])));
   actions.append(...enPlus);
   texte.append(actions);
   bloc.append(fond, texte);
@@ -169,12 +176,15 @@ function ligne(f: Fiche, ouvrir: Ouvrir) {
   const texte = el('span', '', 'description');
   const detail = f.entame ? `Reprendre à ${heure(f.position)} · encore ${Math.max(1, Math.round((f.duree - f.position) / 60))} min`
     : etat(f) || 'Pas encore regardé';
-  texte.append(el('strong', titre), el('small', detail), el('small', '', 'part'));
+  const suivi = el('small', video ? avancement(video) : '', 'suivi');
+  suivi.dataset.video = video ?? '';
+  texte.append(el('strong', titre), el('small', detail), el('small', '', 'part'), suivi);
   b.append(el('span', numero === null ? '会' : String(numero), 'numero'), cadre, texte);
   li.append(b);
   if (!video) b.disabled = true;
   else {
     vignette(cadre, video);
+    if (aPreparer(f)) li.append(bouton('Préparer', 'vocabulaire-ligne', () => void preparer([demandeDe(f)])));
     if (f.aSousTitres) li.append(vocabulaire(f, ouvrir, 'vocabulaire-ligne'));
   }
   return li;
@@ -212,6 +222,12 @@ function pageSerie(nom: string, fiches: Fiche[], ouvrir: Ouvrir) {
   }
   const tete = el('div', '', 'titre-serie');
   tete.append(el('h3', 'Épisodes'));
+  const restants = fiches.filter(aPreparer);
+  if (restants.length) {
+    const tout = bouton(`Préparer ${restants.length} épisode${restants.length > 1 ? 's' : ''}`, '', () => void preparer(restants.map(demandeDe)));
+    tout.title = 'Convertir les MKV et transcrire les épisodes sans sous-titres, à la suite';
+    tete.append(tout);
+  }
   const liste = el('ol', '', 'episodes');
   const tranches = el('div', '', 'tranches');
   const montrer = (debut: number) => {
@@ -289,3 +305,11 @@ export async function afficherAccueil(ouvrir: Ouvrir) {
   }
   $('series').replaceChildren(...blocs);
 }
+
+// L'avancement se met à jour sur place ; la liste n'est reconstruite qu'à la fin d'une préparation.
+quandTachesChangent(() => {
+  for (const zone of document.querySelectorAll<HTMLElement>('.suivi')) zone.textContent = avancement(zone.dataset.video ?? '');
+});
+quandTacheFinie(() => {
+  if (dernierOuvrir && !$('accueil').hidden) void afficherAccueil(dernierOuvrir);
+});

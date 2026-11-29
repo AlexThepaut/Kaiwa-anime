@@ -6,6 +6,7 @@ export interface Mot { texte: string; base: string; lecture: string; nature: str
   marque: Marque | null; sens_kaiwa: string | null;
 }
 export interface Ligne { debut: number; fin: number; texte: string; lignes: Mot[][]; points: string[] }
+export interface Ouverture { lecture: string | null; candidats: Candidat[] }
 export interface Candidat { chemin: string; dossier: string; fichier: string }
 export interface Sens { pos: string[]; misc: string[]; gloss: string[] }
 export interface Entree { kanji: string[]; kana: string[]; fr: Sens[]; en: Sens[] }

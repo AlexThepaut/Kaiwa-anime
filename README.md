@@ -45,6 +45,7 @@ Prérequis : Node 24+, Rust (`rustup`).
 ```bash
 npm install
 npm run dico   # une fois : construit src-tauri/ressources/jmdict.sqlite depuis data/
+npm run outils # une fois : ffmpeg et whisper-cli dans src-tauri/binaries/ (demande git et cmake)
 npm run app
 ```
 
@@ -59,7 +60,7 @@ GitHub Actions construit l'app (`.github/workflows/windows.yml`) à chaque envoi
 « Windows », puis en bas de page :
 
 - `kaiwa-anime-windows` : l'installateur ;
-- `kaiwa-anime-windows-portable` : à décompresser puis lancer avec « Kaiwa Anime.exe », en gardant `jmdict.sqlite` à
+- `kaiwa-anime-windows-portable` : à décompresser puis lancer avec « Kaiwa Anime.exe », en gardant les autres fichiers à
   côté. WebView2 doit être présent (Windows 11, ou Windows 10 à jour). Réglages et session restent dans le profil
   Windows de l'ordinateur, pas à côté du programme. L'installateur n'est pas signé : Windows SmartScreen
 demande « Informations complémentaires » puis « Exécuter quand même ». Vidéos et sous-titres sont à copier sur ce PC ;
@@ -81,7 +82,7 @@ restent à côté de la vidéo). « Rattacher » ou la fermeture de la fenêtre 
 **Lecteur** : une seule barre en bas (survol d'une icône : son nom et sa touche). Analyse, répliques et réglages
 partagent un panneau à droite, à onglets ; il reste ouvert jusqu'à « × », Échap ou un second clic sur son icône. L'analyse
 suit la réplique à l'écran, en lecture comme en pause ; demander une traduction à l'IA met la vidéo en pause. Clic sur un mot pour sa fiche ; clic sur l'image pour la fermer et
-reprendre. Les commandes s'effacent pendant la lecture. Les `.srt` du même épisode sont cherchés dans le dossier de la vidéo et ses sous-dossiers.
+reprendre. Les commandes s'effacent pendant la lecture. Les sous-titres (`.srt`, `.vtt`, `.ass`, `.ssa`) du même épisode sont cherchés dans le dossier de la vidéo et ses sous-dossiers.
 
 | Touche | Action |
 |---|---|
@@ -100,6 +101,22 @@ reprendre. Les commandes s'effacent pendant la lecture. Les `.srt` du même épi
 
 **Analyse de phrase** : règles locales (`src-tauri/src/grammaire.rs`) : rôle des particules, formes verbales et
 tournures courantes, avec le sens JMdict. Elle ne traduit pas la phrase et n'explique que ce qui est listé.
+
+## MKV et transcription
+
+ffmpeg et whisper.cpp sont **embarqués** dans l'app (rien à installer) ; tout se fait sur l'ordinateur.
+
+- **MKV** : converti en MP4 à la première ouverture (ou d'avance avec « Préparer » sur la page de la série). La vidéo
+  H.264 8 bits est recopiée, ce qui est rapide ; le reste (10 bits…) est réencodé, bien plus long. Les sous-titres
+  textuels japonais du MKV sont extraits ; les sous-titres en images ne sont pas lus. Les MP4 convertis restent dans le
+  cache de l'app (de l'ordre de la taille des vidéos) : supprimer ce dossier libère la place.
+- **Transcription** : pour un épisode sans sous-titres (« Préparer », « Générer les sous-titres », ou dans les réglages du
+  lecteur). Résultat dans `sous-titres/whisper/` à côté de la vidéo ; tout sous-titre fait à la main reste prioritaire.
+  La transcription contient des erreurs, surtout sur les voix qui se chevauchent, les noms et les chansons.
+- **Modèle**, fourni à part : `ggml-large-v3-turbo-q5_0.bin` (547 Mo) du dépôt Hugging Face `ggerganov/whisper.cpp`, à
+  choisir dans « Paramètres » ou à déposer dans `modeles/` (dossier de configuration de l'app, ou à côté du programme).
+
+ffmpeg vient des binaires `eugeneware/ffmpeg-static` (licence GPL) : à revoir avant toute distribution.
 
 ## Grammaire des leçons
 
@@ -134,7 +151,9 @@ utilisateur, pas dans le trousseau. Une explication déjà obtenue reste disponi
 
 ## Limites de cette version
 
-Vidéos MP4/MOV/WebM, sous-titres `.srt`. Pas encore : `.ass`/`.vtt`, MKV, capture d'image ou de son sur les cartes.
+Vidéos MP4/MOV/WebM/MKV. Sous-titres en UTF-8 ou UTF-16 ; dans un `.ass`, seul le dialogue japonais est gardé (panneaux, génériques et
+karaoké écartés, d'après les noms de styles et les codes : un fichier inhabituel peut tromper ce tri). Pas encore :
+capture d'image ou de son sur les cartes.
 
 Logo : `swift scripts/logo.swift` puis `npx tauri icon assets/logo.png` (macOS).
 

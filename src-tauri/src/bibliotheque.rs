@@ -1,11 +1,11 @@
 //! Séries et épisodes trouvés dans un dossier choisi par l'utilisateur.
 
-use crate::sous_titres::numero_episode;
+use crate::sous_titres::{est_sous_titres, numero_episode, EXTENSIONS};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub const VIDEOS: [&str; 4] = ["mp4", "m4v", "mov", "webm"];
+pub const VIDEOS: [&str; 5] = ["mp4", "m4v", "mov", "webm", "mkv"];
 
 #[derive(Debug, Serialize)]
 pub struct Episode {
@@ -23,10 +23,6 @@ pub struct Serie {
 
 pub fn est_video(p: &Path) -> bool {
     p.extension().is_some_and(|x| VIDEOS.iter().any(|v| x.eq_ignore_ascii_case(v)))
-}
-
-fn est_srt(p: &Path) -> bool {
-    p.extension().is_some_and(|x| x.eq_ignore_ascii_case("srt"))
 }
 
 fn enfants(dossier: &Path) -> Vec<PathBuf> {
@@ -47,7 +43,7 @@ fn fichiers(dossier: &Path, profondeur: u8, trouves: &mut Vec<PathBuf>) {
             if profondeur > 0 {
                 fichiers(&p, profondeur - 1, trouves);
             }
-        } else if est_video(&p) || est_srt(&p) {
+        } else if est_video(&p) || est_sous_titres(&p) {
             trouves.push(p);
         }
     }
@@ -76,7 +72,8 @@ fn serie(dossier: &Path) -> Option<Serie> {
                 }
             }
             None if video => {
-                let sous_titres = p.with_extension("srt").is_file();
+                let genere = crate::taches::sous_titres_generes(&p).is_some_and(|s| s.is_file());
+                let sous_titres = genere || EXTENSIONS.iter().any(|e| p.with_extension(e).is_file());
                 autres.push(Episode { numero: None, titre: p.file_stem()?.to_string_lossy().to_string(), video: Some(p), sous_titres });
             }
             None => {}
@@ -91,7 +88,7 @@ fn serie(dossier: &Path) -> Option<Serie> {
 /// sinon chacun de ses sous-dossiers en est une.
 pub fn lister(dossier: &Path) -> Vec<Serie> {
     let directs = enfants(dossier);
-    let est_serie = directs.iter().any(|p| est_video(p) || est_srt(p) || (p.is_dir() && p.ends_with("sous-titres")));
+    let est_serie = directs.iter().any(|p| est_video(p) || est_sous_titres(p) || (p.is_dir() && p.ends_with("sous-titres")));
     if est_serie {
         serie(dossier).into_iter().collect()
     } else {

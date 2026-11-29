@@ -53,6 +53,14 @@ jobs:
 
       - run: npm ci
 
+      # ffmpeg (empreinte vérifiée) et whisper-cli compilé : gardés d'un build à l'autre.
+      - uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries/*.exe
+          key: outils-windows-${{ hashFiles('scripts/outils.mjs') }}
+
+      - run: npm run outils
+
       # La compilation Rust a besoin du dossier dist/.
       - run: npm run build
 
@@ -67,6 +75,8 @@ jobs:
           New-Item -ItemType Directory -Force portable | Out-Null
           Copy-Item src-tauri/target/release/kaiwa-anime.exe "portable/Kaiwa Anime.exe"
           Copy-Item src-tauri/ressources/jmdict.sqlite portable/jmdict.sqlite
+          Copy-Item src-tauri/target/release/ffmpeg.exe portable/ffmpeg.exe
+          Copy-Item src-tauri/target/release/whisper-cli.exe portable/whisper-cli.exe
 
       # Lancée hors du dépôt : sans son dictionnaire, l'app s'arrêterait au démarrage.
       - name: Essai de lancement
@@ -74,6 +84,10 @@ jobs:
         run: |
           $essai = Join-Path $env:RUNNER_TEMP essai
           Copy-Item -Recurse portable $essai
+          & (Join-Path $essai ffmpeg.exe) -hide_banner -version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg ne démarre pas." }
+          & (Join-Path $essai whisper-cli.exe) --help *> $null
+          if ($LASTEXITCODE -ne 0) { throw "whisper-cli ne démarre pas (code $LASTEXITCODE)." }
           $app = Start-Process -FilePath (Join-Path $essai "Kaiwa Anime.exe") -WorkingDirectory $essai -PassThru
           Start-Sleep -Seconds 20
           if ($app.HasExited) { throw "L'application s'est arrêtée au démarrage (code $($app.ExitCode))." }
