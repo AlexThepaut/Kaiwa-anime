@@ -2,6 +2,7 @@ mod analyse;
 mod bibliotheque;
 mod connaissances;
 mod dictionnaire;
+mod envois;
 mod grammaire;
 mod kaiwa;
 mod sous_titres;
@@ -10,6 +11,7 @@ use analyse::{Analyseur, Mot};
 use bibliotheque::{est_video, Serie};
 use connaissances::{Connaissances, Etat as Savoir, Instantane};
 use dictionnaire::{sans_potentiel, Dictionnaire, Entree};
+use envois::{Attente, Issue, NouvelleCarte};
 use grammaire::{Bloc, Tournure};
 use kaiwa::{Config, Etat, Kaiwa};
 use serde::Serialize;
@@ -65,6 +67,15 @@ fn ouvrir_video(app: AppHandle, chemin: PathBuf) -> Result<Vec<Candidat>, String
             Candidat { chemin: p, dossier, fichier }
         })
         .collect())
+}
+
+/// Autorise la lecture d'une vidéo de la bibliothèque, le temps d'en tirer une vignette.
+#[tauri::command(async)]
+fn autoriser_video(app: AppHandle, chemin: PathBuf) -> Result<(), String> {
+    if !est_video(&chemin) || !chemin.is_file() {
+        return Err("Vidéo introuvable.".into());
+    }
+    app.asset_protocol_scope().allow_file(&chemin).map_err(|e| e.to_string())
 }
 
 /// Vidéo ou dossier passé au lancement (`kaiwa-anime episode.mp4`).
@@ -194,7 +205,19 @@ fn connaissances_resume(kaiwa: State<Kaiwa>, seuil: u8) -> Option<Resume> {
 
 #[tauri::command(async)]
 fn kaiwa_synchroniser(kaiwa: State<Kaiwa>, seuil: u8) -> Result<Resume, String> {
+    // D'abord ce qui attend, pour que la lecture en tienne compte.
+    kaiwa.envoyer()?;
     kaiwa.synchroniser().map(|i| resume(&i, seuil))
+}
+
+#[tauri::command(async)]
+fn ajouter_carte(kaiwa: State<Kaiwa>, carte: NouvelleCarte) -> Result<Issue, String> {
+    kaiwa.ajouter_carte(carte)
+}
+
+#[tauri::command(async)]
+fn envois_en_attente(kaiwa: State<Kaiwa>) -> Attente {
+    kaiwa.attente()
 }
 
 #[derive(Serialize)]
@@ -334,6 +357,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             ouvrir_video,
+            autoriser_video,
             chemin_au_lancement,
             bibliotheque,
             charger_sous_titres,
@@ -348,6 +372,8 @@ pub fn run() {
             expliquer,
             connaissances_resume,
             kaiwa_synchroniser,
+            ajouter_carte,
+            envois_en_attente,
             bilan
         ])
         .run(tauri::generate_context!())

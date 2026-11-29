@@ -34,18 +34,20 @@ pub struct Kaiwa {
     agent: ureq::Agent,
     /// Un seul renouvellement de session à la fois.
     renouvellement: Mutex<()>,
+    /// Un seul passage dans la file d'envoi à la fois.
+    pub(crate) envoi: Mutex<()>,
 }
 
-fn maintenant() -> u64 {
+pub(crate) fn maintenant() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-fn lire<T: for<'a> Deserialize<'a>>(chemin: &Path) -> Option<T> {
+pub(crate) fn lire<T: for<'a> Deserialize<'a>>(chemin: &Path) -> Option<T> {
     serde_json::from_slice(&std::fs::read(chemin).ok()?).ok()
 }
 
 /// Écrit un fichier lisible par le seul utilisateur (la session donne accès à ses données).
-fn ecrire<T: Serialize>(chemin: &Path, valeur: &T) -> Result<(), String> {
+pub(crate) fn ecrire<T: Serialize>(chemin: &Path, valeur: &T) -> Result<(), String> {
     let erreur = |e: std::io::Error| format!("Écriture impossible ({}) : {e}", chemin.display());
     if let Some(d) = chemin.parent() {
         std::fs::create_dir_all(d).map_err(erreur)?;
@@ -130,7 +132,35 @@ impl Kaiwa {
             .timeout_global(Some(Duration::from_secs(90)))
             .build()
             .into();
-        Self { dossier, agent, renouvellement: Mutex::new(()) }
+        Self { dossier, agent, renouvellement: Mutex::new(()), envoi: Mutex::new(()) }
+    }
+
+    pub(crate) fn fichier(&self, nom: &str) -> PathBuf {
+        self.dossier.join(nom)
+    }
+
+    /// Requête authentifiée avec la session en cours. `Err` : réseau ou session.
+    pub(crate) fn requete(&self, methode: &str, chemin: &str, prefer: Option<&str>, corps: Option<&Value>) -> Result<(u16, Value), String> {
+        let config = self.config()?;
+        let jeton = format!("Bearer {}", self.jeton()?);
+        let adresse = format!("{}{chemin}", config.url);
+        let reponse = match corps {
+            None => {
+                debug_assert_eq!(methode, "GET");
+                self.agent.get(adresse).header("apikey", &config.cle).header("authorization", &jeton).call()
+            }
+            Some(c) => {
+                let mut r = if methode == "PATCH" { self.agent.patch(adresse) } else { self.agent.post(adresse) };
+                r = r.header("apikey", &config.cle).header("authorization", &jeton);
+                if let Some(p) = prefer {
+                    r = r.header("prefer", p);
+                }
+                r.send_json(c)
+            }
+        };
+        let mut reponse = reponse.map_err(|e| format!("Kaiwa est injoignable : {e}"))?;
+        let statut = reponse.status().as_u16();
+        Ok((statut, reponse.body_mut().read_json().unwrap_or(Value::Null)))
     }
 
     fn config(&self) -> Result<Config, String> {
@@ -225,7 +255,7 @@ impl Kaiwa {
     }
 
     /// Toutes les lignes d'une table, page par page. Lecture seule.
-    fn lignes(&self, requete: &str) -> Result<Vec<Value>, String> {
+    pub(crate) fn lignes(&self, requete: &str) -> Result<Vec<Value>, String> {
         const PAGE: usize = 1000;
         let config = self.config()?;
         let jeton = self.jeton()?;
@@ -329,7 +359,7 @@ pub fn message(serie: &str, avant: &[String], phrase: &str, apres: &[String]) ->
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
@@ -354,7 +384,7 @@ mod tests {
     }
 
     /// Faux Supabase : répond aux requêtes dans l'ordre et rapporte ce qu'il a reçu.
-    fn serveur(reponses: Vec<(u16, &'static str)>) -> (String, mpsc::Receiver<String>) {
+    pub(crate) fn serveur(reponses: Vec<(u16, &'static str)>) -> (String, mpsc::Receiver<String>) {
         let ecoute = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", ecoute.local_addr().unwrap());
         let (envoi, recu) = mpsc::channel();
@@ -384,7 +414,7 @@ mod tests {
         (url, recu)
     }
 
-    fn client(url: String, nom: &str) -> Kaiwa {
+    pub(crate) fn client(url: String, nom: &str) -> Kaiwa {
         let dossier = std::env::temp_dir().join(format!("kaiwa-anime-{nom}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dossier);
         let k = Kaiwa::new(dossier);

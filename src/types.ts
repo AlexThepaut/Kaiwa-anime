@@ -23,3 +23,5 @@ export interface Bilan {
   total: number; connus: number; encours: number; vus: number; inconnus: number;
   mots: { base: string; lecture: string; sens: { texte: string; anglais: boolean } | null; etat: Savoir; fois: number }[];
 }
+export interface Issue { statut: 'creee' | 'phrase_ajoutee' | 'deja_presente' | 'en_attente'; jp: string; erreur: string | null }
+export interface Attente { nombre: number; erreur: string | null }

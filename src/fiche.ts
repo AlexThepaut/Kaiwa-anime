@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { ajout, type Occurrence } from './ajout';
 import { el } from './outils';
 import type { Entree, Mot, Resultat, Sens } from './types';
 
@@ -40,7 +41,7 @@ function savoir({ etat, boite }: Mot) {
 let demande = 0;
 
 /** Remplit la fiche d'un mot. `place` est rappelé après chaque ajout pour la repositionner. */
-export async function remplirFiche(fiche: HTMLElement, mot: Mot, fermer: () => void, place: () => void) {
+export async function remplirFiche(fiche: HTMLElement, mot: Mot, fermer: () => void, place: () => void, ou?: Occurrence) {
   const numero = ++demande;
   const base = mot.suru ? `${mot.base}する` : mot.base;
 
@@ -68,13 +69,25 @@ export async function remplirFiche(fiche: HTMLElement, mot: Mot, fermer: () => v
     // La lecture IPADIC porte sur la forme conjuguée : elle ne sert à classer que si le mot ne l'est pas.
     const lecture = mot.base === mot.texte ? mot.lecture : '';
     let resultat = await invoke<Resultat>('chercher', { forme: mot.base, nature: mot.nature, lecture });
+    let forme = mot.base;
+    let suru = mot.suru;
     if (!resultat.entrees.length && mot.base !== mot.texte) {
       resultat = await invoke<Resultat>('chercher', { forme: mot.texte, nature: mot.nature, lecture: mot.lecture });
+      [forme, suru] = [mot.texte, false];
     }
     if (numero !== demande) return;
     const { entrees, potentielDe } = resultat;
     if (potentielDe) fiche.append(el('p', `Forme potentielle (« pouvoir ») de ${potentielDe}`, 'forme'));
-    if (entrees.length) fiche.append(...entrees.map(article));
+    // Les particules ne s'apprennent pas en cartes.
+    const cartable = ou && !['助詞', '助動詞'].includes(mot.nature);
+    if (entrees.length) {
+      fiche.append(...entrees.map((entree, i) => {
+        const a = article(entree);
+        // La carte existante est reconnue pour la première entrée seulement.
+        if (cartable) a.append(ajout(entree, { jp: potentielDe ?? forme, suru, boite: i ? null : mot.boite }, ou, place));
+        return a;
+      }));
+    }
     else fiche.append(el('p', 'Absent du dictionnaire (nom propre, onomatopée ou découpage imparfait).', 'note'));
   } catch (e) {
     if (numero === demande) fiche.append(el('p', String(e), 'note'));

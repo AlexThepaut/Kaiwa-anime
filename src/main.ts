@@ -5,7 +5,7 @@ import '@fontsource/zen-maru-gothic/400.css';
 import '@fontsource/zen-maru-gothic/700.css';
 import '@fontsource/shippori-mincho/700.css';
 import './style.css';
-import { afficherAccueil, ajouterDossier } from './accueil';
+import { afficherAccueil, ajouterDossier, retourAccueil } from './accueil';
 import { quandConnaissancesChangent, synchroniser } from './connaissances';
 import { appliquerPreferences, choisirSousTitres, initialiser, ouvrirVideo, recolorer, touches, videoOuverte } from './lecteur';
 import { ouvrirParametres } from './parametres';
@@ -47,7 +47,12 @@ $('ouvrir-video').addEventListener('click', async () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $('lecteur').hidden) return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if ($('lecteur').hidden) {
+    // Une boîte de dialogue ouverte se ferme d'elle-même avec Échap.
+    if (e.key === 'Escape' && !document.querySelector('dialog[open]') && retourAccueil()) e.preventDefault();
+    return;
+  }
   if (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.key !== 'Escape') return;
   const action = touches[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!action) return;

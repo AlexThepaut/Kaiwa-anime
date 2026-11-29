@@ -36,7 +36,7 @@ const maintenant = () => video.currentTime - decalage;
 
 function enregistrer() {
   if (!cheminVideo || video.readyState === 0) return;
-  ecrireReprise(cheminVideo, { position: video.currentTime, duree: video.duration || 0, decalage, sousTitres: choix.value });
+  ecrireReprise(cheminVideo, { position: video.currentTime, duree: video.duration || 0, decalage, sousTitres: choix.value, quand: Date.now() });
 }
 
 /* ---- Habillage : il s'efface pendant la lecture ---- */
@@ -50,12 +50,12 @@ function reveiller() {
 }
 
 /* ---- Sous-titres ---- */
-function dessiner(force = false) {
+function dessiner(force = false, garderFiche = false) {
   const actives = aLInstant(lignes, maintenant());
   const signature = actives.map((l) => l.debut).join('|');
   if (!force && signature === affichees) return;
   affichees = signature;
-  fermerFiche(false);
+  if (!garderFiche) fermerFiche(false);
   surligner();
   if (masque && actives.length && !actives.some((l) => l.debut === revelee)) {
     const b = el('button', 'Voir le sous-titre (V)', 'voir');
@@ -108,7 +108,13 @@ function ouvrirFiche(mot: Mot, ancre: HTMLElement) {
   ancre.classList.add('choisi');
   reveiller();
   // L'habillage réapparaît et déplace le sous-titre : on place la fiche une fois la transition finie.
-  void remplirFiche(fiche, mot, () => fermerFiche(true), () => placerFiche(ancre));
+  const replique = aLInstant(lignes, maintenant()).find((l) => l.lignes.some((m) => m.includes(mot)));
+  const ou = replique && {
+    phrase: replique.texte.split('\n').join(' '),
+    episode: $('titre').textContent ?? '',
+    temps: Math.max(0, replique.debut + decalage),
+  };
+  void remplirFiche(fiche, mot, () => fermerFiche(true), () => placerFiche(ancre), ou);
   window.setTimeout(() => placerFiche(ancre), 300);
 }
 
@@ -298,7 +304,7 @@ export async function recolorer() {
   if (!nouvelles || choix.value !== chemin) return;
   lignes = nouvelles;
   construireListe();
-  dessiner(true);
+  dessiner(true, true);
 }
 
 export async function choisirSousTitres(chemin: string) {

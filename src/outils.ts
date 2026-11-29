@@ -20,6 +20,6 @@ export function lire<T>(cle: string, defaut: T): T {
 }
 export const ecrire = (cle: string, valeur: unknown) => localStorage.setItem(cle, JSON.stringify(valeur));
 
-export interface Reprise { position: number; duree: number; decalage: number; sousTitres: string }
+export interface Reprise { position: number; duree: number; decalage: number; sousTitres: string; quand?: number }
 export const lireReprise = (video: string) => lire<Partial<Reprise>>(`reprise:${video}`, {});
 export const ecrireReprise = (video: string, r: Reprise) => ecrire(`reprise:${video}`, r);

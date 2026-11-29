@@ -6,7 +6,7 @@ lecture et son sens, et analyse la grammaire d'une réplique. Application de bur
 ## Connaissances, furigana et bilan
 
 Une fois le compte relié (accueil → « Paramètres »), l'app **lit** dans Kaiwa les cartes, les mots des leçons
-commencées et les kanji validés, au lancement et sur « Actualiser ». Rien n'est modifié dans Kaiwa. La copie locale
+commencées et les kanji validés, au lancement et sur « Actualiser ». La copie locale
 (`connaissances.json`) sert hors ligne et disparaît à la déconnexion.
 
 | Couleur | Sens |
@@ -20,7 +20,13 @@ commencées et les kanji validés, au lancement et sur « Actualiser ». Rien n'
 **Furigana** : sur les kanji pas encore validés (règle de Kaiwa : testé dans la banque, 3 réussites sur 2 jours), sur
 tous, ou aucun. Les lectures viennent d'IPADIC et peuvent se tromper (私, 何…).
 
-**Vocabulaire** (sous chaque épisode) : part des mots connus et liste des autres, les plus fréquents d'abord.
+**＋ flashcard** (dans la fiche d'un mot) : c'est la seule écriture dans Kaiwa. Si le mot n'a pas de carte, elle est
+créée (boîte 1, à réviser le jour même, `source: video`) avec la réplique, l'épisode et la position. S'il en a une, même
+écrite autrement, seule la phrase est ajoutée à ses exemples : boîte, dates et sens ne changent pas. Hors ligne, l'envoi
+attend dans `envois.json` et repart au lancement suivant ou avec « Actualiser ». Kaiwa conserve la phrase mais ne
+l'affiche pas encore pendant les révisions.
+
+**Vocabulaire** (au survol d'un épisode) : part des mots connus et liste des autres, les plus fréquents d'abord.
 
 Limites : le rapprochement porte sur les mots isolés (les expressions comme どうですか ne sont pas reconnues d'un bloc) ;
 un mot de grammaire absent du vocabulaire des leçons (それ, どう…) apparaît en rouge.
@@ -42,8 +48,11 @@ Application installable : `npm run tauri build`.
 
 ## Utilisation
 
-**Accueil** : « Ajouter un dossier » (celui d'une série, ou celui qui les contient) liste les épisodes et propose de
-reprendre. « Ouvrir une vidéo » ouvre un fichier isolé. On peut aussi glisser-déposer, ou passer un chemin au lancement.
+**Accueil** : « Ajouter un dossier » (celui d'une série, ou celui qui les contient). L'épisode en cours est à la une,
+chaque série forme une rangée ; « Vocabulaire » apparaît au survol d'un épisode. Le titre d'une série (ou « Tous les
+épisodes ») ouvre sa page, avec la liste des épisodes par tranches de dix (Échap pour revenir). Les
+vignettes sont tirées des vidéos à mesure qu'elles deviennent visibles. « Ouvrir une vidéo » ouvre un fichier isolé. On
+peut aussi glisser-déposer, ou passer un chemin au lancement. Un dossier se retire dans « Paramètres ».
 
 **Lecteur** : clic sur un mot pour sa fiche ; clic sur l'image pour la fermer et reprendre. Les commandes s'effacent
 pendant la lecture. Les `.srt` du même épisode sont cherchés dans le dossier de la vidéo et ses sous-dossiers.
@@ -86,7 +95,7 @@ utilisateur, pas dans le trousseau. Une explication déjà obtenue reste disponi
 
 ## Limites de cette version
 
-Vidéos MP4/MOV/WebM, sous-titres `.srt`. Pas encore : `.ass`/`.vtt`, MKV, ajout de cartes depuis la vidéo.
+Vidéos MP4/MOV/WebM, sous-titres `.srt`. Pas encore : `.ass`/`.vtt`, MKV, capture d'image ou de son sur les cartes.
 
 Logo : `swift scripts/logo.swift` puis `npx tauri icon assets/logo.png` (macOS).
 

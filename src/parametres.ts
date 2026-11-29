@@ -5,7 +5,7 @@ import { connaissancesChangees, deconnecter, derniereErreur, quandConnaissancesC
 import { connexion } from './explication';
 import { $, ecrire, el, lire } from './outils';
 import { legende, preferences, regler, type Furigana } from './preferences';
-import type { EtatKaiwa } from './types';
+import type { Attente, EtatKaiwa } from './types';
 
 interface Suites { dossiers: () => void; affichage: () => void }
 
@@ -46,6 +46,7 @@ async function compte(zone: HTMLElement) {
     return;
   }
   const lu = await resume();
+  const attente = await invoke<Attente>('envois_en_attente');
   const erreur = el('p', derniereErreur, 'erreur');
   const actualiser = bouton('Actualiser', () => {
     actualiser.disabled = true;
@@ -59,9 +60,12 @@ async function compte(zone: HTMLElement) {
       : 'Tes cartes n’ont pas encore été lues.', 'note'),
     erreur,
   );
+  if (attente.nombre) {
+    zone.append(el('p', `Flashcards en attente d’envoi : ${attente.nombre}.${attente.erreur ? ` ${attente.erreur}` : ''}`, 'note'));
+  }
   const actions = el('div', '', 'rangee');
   actions.append(actualiser, bouton('Se déconnecter', () => void deconnecter().then(() => compte(zone))));
-  zone.append(actions, el('p', 'Kaiwa est seulement lu : rien n’y est modifié.', 'note'));
+  zone.append(actions, el('p', 'Seul « ＋ flashcard » écrit dans Kaiwa, sans jamais écraser une carte existante.', 'note'));
 }
 
 const RACCOURCIS: [string, string][] = [
