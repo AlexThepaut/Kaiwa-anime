@@ -55,7 +55,7 @@ Application installable : `npm run tauri build`.
 
 ## Windows
 
-GitHub Actions construit l'app (`.github/workflows/windows.yml`) à chaque envoi : onglet « Actions », dernier passage
+GitHub Actions construit l'app (`.github/workflows/windows.yml`) à chaque envoi sur `main`, ou à la demande avec « Run workflow » : onglet « Actions », dernier passage
 « Windows », puis en bas de page :
 
 - `kaiwa-anime-windows` : l'installateur ;

@@ -2,8 +2,10 @@
 name: Windows
 
 on:
+  # Les minutes Windows comptent double : seulement main, ou à la demande (onglet « Actions »).
   workflow_dispatch:
   push:
+    branches: [main]
     paths-ignore: ['**.md']
 
 permissions:
