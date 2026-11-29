@@ -5,7 +5,7 @@ export interface Mot { texte: string; base: string; lecture: string; nature: str
   etat: Savoir | null; boite: number | null;
   marque: Marque | null; sens_kaiwa: string | null;
 }
-export interface Ligne { debut: number; fin: number; texte: string; lignes: Mot[][] }
+export interface Ligne { debut: number; fin: number; texte: string; lignes: Mot[][]; points: string[] }
 export interface Candidat { chemin: string; dossier: string; fichier: string }
 export interface Sens { pos: string[]; misc: string[]; gloss: string[] }
 export interface Entree { kanji: string[]; kana: string[]; fr: Sens[]; en: Sens[] }
@@ -14,11 +14,13 @@ export interface Bloc {
   texte: string; lecture: string; base: string | null; nature: string; role: string; formes: string[];
   sens: { texte: string; anglais: boolean } | null;
 }
-export interface Analyse { blocs: Bloc[]; tournures: { nom: string; explication: string }[] }
+export interface Point { nom: string; vu: boolean; unite: { id: string; titre: string; objectif: string } }
+export interface Analyse { blocs: Bloc[]; lecons: Point[]; tournures: { nom: string; explication: string }[] }
 export interface Episode { numero: number | null; titre: string; video: string | null; sous_titres: boolean }
 export interface Serie { nom: string; episodes: Episode[] }
 export interface EtatKaiwa { configure: boolean; email: string | null }
-export interface Explication { traduction: string; points?: { japonais: string; explication: string }[]; nuance?: string }
+export interface Segment { fr: string; ja: string }
+export interface Explication { traduction: string; alignement?: Segment[]; points?: { japonais: string; explication: string }[]; nuance?: string }
 export interface Contexte { serie: string; avant: string[]; phrase: string; apres: string[] }
 export interface Resume { le: number; cartes: number; connues: number; kanji: number }
 export interface Bilan {

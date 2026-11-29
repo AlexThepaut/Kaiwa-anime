@@ -5,6 +5,7 @@ mod dictionnaire;
 mod envois;
 mod grammaire;
 mod kaiwa;
+mod lecons;
 mod sous_titres;
 
 use analyse::{Analyseur, Mot};
@@ -14,6 +15,7 @@ use dictionnaire::{sans_potentiel, Dictionnaire, Entree};
 use envois::{Attente, Issue, NouvelleCarte};
 use grammaire::{Bloc, Tournure};
 use kaiwa::{Config, Etat, Kaiwa};
+use lecons::{Cours, Point};
 use serde::Serialize;
 use sous_titres::{candidats, lire_srt};
 use std::collections::HashMap;
@@ -47,6 +49,8 @@ struct Ligne {
     texte: String,
     /// Une liste de mots par ligne affichée.
     lignes: Vec<Vec<Mot>>,
+    /// Points de grammaire vus en leçon, présents dans la réplique.
+    points: Vec<&'static str>,
 }
 
 /// Autorise la lecture d'une vidéo choisie et propose les sous-titres du même épisode.
@@ -107,6 +111,8 @@ struct BlocAvecSens {
 #[derive(Serialize)]
 struct Analyse {
     blocs: Vec<BlocAvecSens>,
+    /// Points de grammaire des leçons Kaiwa (vide sans compte relié).
+    lecons: Vec<Point>,
     tournures: Vec<Tournure>,
 }
 
@@ -117,7 +123,7 @@ fn premier_sens(entree: &Entree) -> Option<Sens> {
 }
 
 #[tauri::command(async)]
-fn analyser_phrase(outils: State<Outils>, texte: String) -> Result<Analyse, String> {
+fn analyser_phrase(outils: State<Outils>, kaiwa: State<Kaiwa>, texte: String) -> Result<Analyse, String> {
     let dico = outils.dico.lock().map_err(|e| e.to_string())?;
     let mut mots = Vec::new();
     for ligne in texte.lines() {
@@ -140,7 +146,8 @@ fn analyser_phrase(outils: State<Outils>, texte: String) -> Result<Analyse, Stri
         }
         blocs.push(BlocAvecSens { bloc, sens });
     }
-    Ok(Analyse { tournures: grammaire::tournures(&mots), blocs })
+    let lecons = kaiwa.instantane().map(|i| Cours::construire(&i).points(&mots)).unwrap_or_default();
+    Ok(Analyse { tournures: grammaire::tournures(&mots), blocs, lecons })
 }
 
 fn repliques(chemin: &Path) -> Result<Vec<sous_titres::Replique>, String> {
@@ -178,6 +185,7 @@ fn compter(outils: &Outils, savoir: &Connaissances, repliques: &[sous_titres::Re
 fn charger_sous_titres(outils: State<Outils>, kaiwa: State<Kaiwa>, chemin: PathBuf, seuil: u8) -> Result<Vec<Ligne>, String> {
     let repliques = repliques(&chemin)?;
     let savoir = connaissances(&kaiwa, &outils, seuil)?;
+    let cours = kaiwa.instantane().map(|i| Cours::construire(&i));
     let dico = outils.dico.lock().map_err(|e| e.to_string())?;
     repliques
         .into_iter()
@@ -194,7 +202,8 @@ fn charger_sous_titres(outils: State<Outils>, kaiwa: State<Kaiwa>, chemin: PathB
                     Ok(mots)
                 })
                 .collect::<Result<Vec<_>, String>>()?;
-            Ok(Ligne { debut: r.debut, fin: r.fin, lignes, texte: r.texte })
+            let points = cours.as_ref().map(|c| c.signaux(&lignes.concat())).unwrap_or_default();
+            Ok(Ligne { debut: r.debut, fin: r.fin, lignes, texte: r.texte, points })
         })
         .collect()
 }
@@ -344,9 +353,11 @@ fn expliquer(
     phrase: String,
     apres: Vec<String>,
     cache_seul: bool,
+    refaire: Option<bool>,
 ) -> Result<Option<serde_json::Value>, String> {
     let message = kaiwa::message(&serie, &avant, &phrase, &apres);
-    if let Some(reponse) = kaiwa.en_cache(&message) {
+    // `refaire` : une explication d'avant l'alignement est redemandée à la demande de l'utilisateur.
+    if let Some(reponse) = kaiwa.en_cache(&message).filter(|_| !refaire.unwrap_or(false)) {
         return Ok(Some(reponse));
     }
     if cache_seul {
@@ -397,6 +408,12 @@ fn marquer(kaiwa: State<Kaiwa>, forme: String, marque: Option<Marque>) -> Result
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // Fermer le lecteur ferme aussi le panneau détaché.
+        .on_window_event(|fenetre, evenement| {
+            if fenetre.label() == "main" && matches!(evenement, tauri::WindowEvent::Destroyed) {
+                fenetre.app_handle().exit(0);
+            }
+        })
         .setup(|app| {
             let base = app.path().resolve("jmdict.sqlite", BaseDirectory::Resource)?;
             app.manage(Outils { analyseur: Analyseur::new()?, dico: Mutex::new(Dictionnaire::ouvrir(&base)?) });

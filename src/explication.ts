@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { deconnecter, synchroniser } from './connaissances';
 import { ecrire, el, lire } from './outils';
-import type { Contexte, EtatKaiwa, Explication } from './types';
+import type { Contexte, EtatKaiwa, Explication, Segment } from './types';
 
 function bouton(texte: string, action: () => void, classe = '') {
   const b = el('button', texte, classe);
@@ -22,29 +22,43 @@ function champ(libelle: string, type: string, valeur = '') {
   return { label, input };
 }
 
-function resultat(zone: HTMLElement, contexte: Contexte, r: Explication) {
-  zone.replaceChildren(el('h4', 'Explication de l’IA'), el('p', r.traduction, 'traduction'));
+/** Où s'affiche la réponse : la traduction sous la phrase, le reste plus bas. */
+export interface Zones {
+  traduction: HTMLElement;
+  details: HTMLElement;
+  /** Colore la traduction selon l'alignement ; faux s'il est inexploitable. */
+  colorier: (phrase: HTMLElement, alignement: Segment[]) => boolean;
+}
+
+function resultat(zones: Zones, contexte: Contexte, r: Explication) {
+  const phrase = el('p', r.traduction, 'traduction');
+  zones.traduction.replaceChildren(phrase);
+  if (!zones.colorier(phrase, r.alignement ?? [])) {
+    zones.traduction.append(bouton('Ajouter les couleurs (nouvelle demande à l’IA)', () => void demander(zones, contexte, true), 'lien'));
+  }
+
+  const blocs: HTMLElement[] = [el('h4', 'Explication de l’IA')];
   if (r.points?.length) {
-    const ul = el('ul');
+    const ul = el('ul', '', 'cartes explications');
     for (const p of r.points) {
       const li = el('li');
-      const jp = el('strong', p.japonais);
+      const jp = el('strong', p.japonais, 'jp');
       jp.lang = 'ja';
-      li.append(jp, ` : ${p.explication}`);
+      li.append(jp, el('p', p.explication, 'role'));
       ul.append(li);
     }
-    zone.append(ul);
+    blocs.push(ul);
   }
-  if (r.nuance) zone.append(el('p', r.nuance));
+  if (r.nuance) blocs.push(el('p', r.nuance, 'nuance'));
   const pied = el('p', 'Générée par IA : elle peut se tromper. ', 'note');
   void invoke<EtatKaiwa>('kaiwa_etat').then(({ email }) => {
     if (!email) return;
     pied.append(bouton('Se déconnecter de Kaiwa', async () => {
       await deconnecter();
-      void proposer(zone, contexte);
+      void proposer(zones, contexte);
     }, 'lien'));
   });
-  zone.append(pied);
+  zones.details.replaceChildren(...blocs, pied);
 }
 
 /** Formulaire de liaison puis de connexion ; `ensuite` est appelé une fois connecté. */
@@ -112,21 +126,24 @@ export async function connexion(zone: HTMLElement, ensuite: () => void) {
   );
 }
 
-async function demander(zone: HTMLElement, contexte: Contexte) {
-  zone.replaceChildren(el('p', 'L’IA réfléchit…', 'note'));
+async function demander(zones: Zones, contexte: Contexte, refaire = false) {
+  const zone = zones.traduction;
+  zones.details.replaceChildren();
+  zone.replaceChildren(el('p', 'L’IA traduit…', 'note'));
   try {
-    const r = await invoke<Explication>('expliquer', { ...contexte, cacheSeul: false });
-    resultat(zone, contexte, r);
+    const r = await invoke<Explication>('expliquer', { ...contexte, cacheSeul: false, refaire });
+    resultat(zones, contexte, r);
   } catch (e) {
     const { configure, email } = await invoke<EtatKaiwa>('kaiwa_etat');
-    if (!configure || !email) return connexion(zone, () => void demander(zone, contexte));
-    zone.replaceChildren(el('p', String(e), 'erreur'), bouton('Réessayer', () => void demander(zone, contexte)));
+    if (!configure || !email) return connexion(zone, () => void demander(zones, contexte, refaire));
+    zone.replaceChildren(el('p', String(e), 'erreur'), bouton('Réessayer', () => void demander(zones, contexte, refaire)));
   }
 }
 
-/** Montre l'explication déjà connue, sinon le bouton qui la demande. */
-export async function proposer(zone: HTMLElement, contexte: Contexte) {
+/** Montre la traduction déjà connue, sinon le bouton qui la demande. */
+export async function proposer(zones: Zones, contexte: Contexte) {
   const connue = await invoke<Explication | null>('expliquer', { ...contexte, cacheSeul: true });
-  if (connue) return resultat(zone, contexte, connue);
-  zone.replaceChildren(bouton('Expliquer avec l’IA', () => void demander(zone, contexte), 'principal'));
+  if (connue) return resultat(zones, contexte, connue);
+  zones.details.replaceChildren();
+  zones.traduction.replaceChildren(bouton('Traduire et expliquer avec l’IA', () => void demander(zones, contexte), 'principal'));
 }

@@ -123,6 +123,7 @@ export async function ouvrirParametres(suites: Suites) {
         affichage<Furigana>((v) => regler('furigana', v))),
       coche('Colorer les mots selon Kaiwa', p.couleurs, affichage<boolean>((v) => regler('couleurs', v))),
       couleurs,
+      coche('Signaler la grammaire de mes leçons', p.grammaire, affichage<boolean>((v) => regler('grammaire', v))),
       selection('Une carte compte comme connue à partir de la boîte', String(p.seuil), [['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']],
         (v) => { regler('seuil', Number(v)); connaissancesChangees(); }),
       taille,

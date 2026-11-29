@@ -1,4 +1,6 @@
 import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { ancrage, choisirPosition, installerPoignee, position, type Position } from './disposition';
+import { duPanneau, fermerFenetre, ouvrirFenetre, versPanneau, type OngletDetache } from './pont';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import { remplirFiche } from './fiche';
@@ -6,15 +8,15 @@ import { $, ecrire, ecrireReprise, el, lire, lireReprise, nomDe } from './outils
 import { afficherPhrase } from './phrase';
 import { afficherMot, legende, preferences, regler as preferer, type Furigana } from './preferences';
 import { aLInstant, derniereCommencee, heure, laPlusProche, precedente, suivante } from './repliques';
-import type { Candidat, Ligne, Mot } from './types';
+import type { Candidat, Contexte, Ligne, Mot } from './types';
 
 const video = $<HTMLVideoElement>('video');
 const cadre = $('cadre');
 const zone = $('sous-titre');
 const fiche = $('fiche');
-const panneauPhrase = $('phrase');
+const panneau = $('panneau');
+const vuePhrase = $('phrase');
 const liste = $('repliques');
-const reglages = $('reglages');
 const choix = $<HTMLSelectElement>('choix-st');
 const barre = $<HTMLInputElement>('barre');
 const volume = $<HTMLInputElement>('volume');
@@ -36,9 +38,25 @@ let repeter = false;
 let repetee: Ligne | undefined; // réplique en cours de répétition
 let attente = 0; // minuterie du silence entre deux répétitions
 let discret = false; // reprise d'une répétition : l'habillage ne réapparaît pas
+type Onglet = 'phrase' | 'repliques' | 'reglages';
+const BOUTONS: Record<Onglet, string> = { phrase: 'btn-phrase', repliques: 'btn-repliques', reglages: 'btn-reglages' };
+let onglet: Onglet | null = null; // onglet du panneau dans la fenêtre, null s'il est fermé
+let externe: OngletDetache | null = null; // onglet de la fenêtre séparée, null si elle est fermée
+let contexte: Contexte | null = null; // dernière réplique analysée
+let analysee = -1; // début de la réplique analysée
+let effacement = 0;
 
 const dire = (texte: string) => { $('message').textContent = texte; };
 const maintenant = () => video.currentTime - decalage;
+
+/** Confirme brièvement un réglage dont l'icône ne dit pas tout. */
+function annoncer(texte: string) {
+  $('annonce').textContent = texte;
+  window.clearTimeout(effacement);
+  effacement = window.setTimeout(() => { $('annonce').textContent = ''; }, 1600);
+}
+
+const montrerEtat = (lit: boolean) => $('lecture').classList.toggle('lit', lit);
 
 function enregistrer() {
   if (!cheminVideo || video.readyState === 0) return;
@@ -50,7 +68,7 @@ function reveiller() {
   cadre.classList.remove('inactif');
   window.clearTimeout(inactivite);
   inactivite = window.setTimeout(() => {
-    const occupe = (video.paused && !attente) || !fiche.hidden || !reglages.hidden || cadre.querySelector('.voile:hover');
+    const occupe = (video.paused && !attente) || !fiche.hidden || cadre.querySelector('.voile:hover');
     if (!occupe) cadre.classList.add('inactif');
   }, 2500);
 }
@@ -63,6 +81,8 @@ function dessiner(force = false, garderFiche = false) {
   affichees = signature;
   if (!garderFiche) fermerFiche(false);
   surligner();
+  // En pause, l'analyse ouverte suit la réplique à l'écran.
+  if (!force && visible('phrase') && video.paused && !attente && actives.length && actives[0].debut !== analysee) remplirAnalyse();
   if (masque && actives.length && !actives.some((l) => l.debut === revelee)) {
     const b = el('button', 'Voir le sous-titre (V)', 'voir');
     b.type = 'button';
@@ -77,6 +97,19 @@ function dessiner(force = false, garderFiche = false) {
     p.append(ligne);
     return p;
   })));
+  signaler(actives);
+}
+
+/** Rappel discret, au-dessus du sous-titre : la réplique emploie un point vu en leçon. */
+function signaler(actives: Ligne[]) {
+  const points = [...new Set(actives.flatMap((l) => l.points))];
+  if (!points.length || !preferences().grammaire) return;
+  const b = el('button', points.join(' · '), 'points');
+  b.type = 'button';
+  b.lang = 'ja';
+  b.title = 'Vu en leçon : analyser la phrase (G)';
+  b.addEventListener('click', () => { b.blur(); analyser(); });
+  zone.prepend(b);
 }
 
 function bouton(mot: Mot) {
@@ -110,7 +143,7 @@ function ouvrirFiche(mot: Mot, ancre: HTMLElement) {
   const enSilence = annulerAttente();
   if (fiche.hidden) reprendreApresFiche = enSilence || !video.paused;
   video.pause();
-  reglages.hidden = true;
+  montrerEtat(false);
   zone.querySelector('.choisi')?.classList.remove('choisi');
   ancre.classList.add('choisi');
   reveiller();
@@ -134,29 +167,164 @@ function fermerFiche(reprendre: boolean) {
   return true;
 }
 
-/* ---- Analyse de la phrase ---- */
-function analyser() {
-  const actives = aLInstant(lignes, maintenant());
-  const cible = actives.length ? actives : [derniereCommencee(lignes, maintenant())].filter((l): l is Ligne => !!l);
-  if (!cible.length) return dire(lignes.length ? 'Aucune réplique à analyser pour l’instant.' : 'Pas de sous-titres chargés.');
+/* ---- Panneau : analyse, répliques, réglages ; sur un côté de la vidéo ou dans sa propre fenêtre ---- */
+const visible = (vue: Onglet) => onglet === vue || externe === vue;
+
+function marquerBoutons() {
+  for (const [nom, bouton] of Object.entries(BOUTONS)) $(bouton).setAttribute('aria-pressed', String(visible(nom as Onglet)));
+}
+
+/** Affiche un onglet dans la fenêtre du lecteur (null : ferme). */
+function ancrer(vue: Onglet | null) {
+  // La vidéo change de taille : la fiche ne serait plus à sa place.
+  if ((vue === null) !== (onglet === null)) fermerFiche(false);
+  onglet = vue;
+  panneau.hidden = vue === null;
+  $('poignee').hidden = vue === null;
+  fermerMenu();
+  for (const nom of Object.keys(BOUTONS)) {
+    $(nom).hidden = nom !== vue;
+    $(`onglet-${nom}`).setAttribute('aria-selected', String(nom === vue));
+  }
+  marquerBoutons();
+  if (vue === 'repliques') surligner();
+  reveiller();
+}
+
+function envoyerTout() {
+  if (!externe) return;
+  versPanneau('titre', $('titre').textContent ?? '');
+  versPanneau('onglet', externe);
+  versPanneau('lignes', lignesDetachees());
+  versPanneau('masque', masque);
+  versPanneau('courante', rangCourant());
+  versPanneau('analyse', contexte);
+}
+
+async function detacher(vue: OngletDetache) {
+  const nouvelle = externe === null;
+  externe = vue;
+  ancrer(null);
+  try {
+    // Une fenêtre neuve annonce elle-même qu'elle est prête à recevoir.
+    await ouvrirFenetre(() => { externe = null; marquerBoutons(); });
+    if (!nouvelle) envoyerTout();
+  } catch (e) {
+    externe = null;
+    marquerBoutons();
+    dire(`Fenêtre séparée impossible : ${e}`);
+  }
+}
+
+/** Les réglages restent toujours à côté de la vidéo ; le reste suit la disposition choisie. */
+function montrer(vue: Onglet | null) {
+  if (vue && vue !== 'reglages' && position() === 'detache') void detacher(vue);
+  else ancrer(vue);
+}
+
+function fermerExterne() {
+  if (!externe) return;
+  externe = null;
+  marquerBoutons();
+  void fermerFenetre();
+}
+
+function fermerPanneau() {
+  if (!onglet) return false;
+  ancrer(null);
+  return true;
+}
+
+/** Un second appui sur le même bouton referme ce qu'il a ouvert. */
+function basculerPanneau(vue: Onglet) {
+  if (onglet === vue) ancrer(null);
+  else if (externe === vue) fermerExterne();
+  else if (vue === 'phrase') analyser();
+  else montrer(vue);
+}
+
+function placer(p: Position) {
+  const vue = externe ?? onglet ?? 'phrase';
   fermerFiche(false);
-  annulerAttente();
-  video.pause();
-  dire('');
+  choisirPosition(p);
+  majMenu();
+  if (p === 'detache') {
+    void detacher(vue === 'reglages' ? 'phrase' : vue);
+  } else {
+    fermerExterne();
+    ancrer(vue);
+  }
+  if (vue === 'phrase') remplirAnalyse();
+}
+
+function fermerMenu() {
+  if ($('menu-disposition').hidden) return false;
+  $('menu-disposition').hidden = true;
+  $('btn-disposition').setAttribute('aria-expanded', 'false');
+  return true;
+}
+
+function majMenu() {
+  for (const b of $('menu-disposition').querySelectorAll('button')) {
+    const choisi = b.dataset.position === position();
+    b.setAttribute('aria-checked', String(choisi));
+    // Le bouton montre l'emplacement des réglages et du panneau dans la fenêtre.
+    if (b.dataset.position === ancrage()) $('btn-disposition').innerHTML = b.querySelector('svg')!.outerHTML;
+  }
+}
+
+/** La ou les répliques à l'écran, sinon la dernière entendue. */
+function aAnalyser() {
+  const actives = aLInstant(lignes, maintenant());
+  return actives.length ? actives : [derniereCommencee(lignes, maintenant())].filter((l): l is Ligne => !!l);
+}
+
+function remplirAnalyse() {
+  const cible = aAnalyser();
+  analysee = cible[0]?.debut ?? -1;
+  if (!cible.length) {
+    contexte = null;
+    vuePhrase.replaceChildren(el('p', lignes.length ? 'Aucune réplique à analyser pour l’instant.' : 'Pas de sous-titres chargés.', 'note'));
+    return;
+  }
   const premier = lignes.indexOf(cible[0]);
   const dernier = lignes.indexOf(cible[cible.length - 1]);
   const textes = (l: Ligne[]) => l.map((x) => x.texte);
-  const contexte = {
+  contexte = {
     serie: $('titre').textContent ?? '',
     avant: textes(lignes.slice(Math.max(0, premier - 2), premier)),
     phrase: textes(cible).join('\n'),
     apres: textes(lignes.slice(dernier + 1, dernier + 3)),
   };
-  void afficherPhrase(panneauPhrase, contexte, () => { panneauPhrase.hidden = true; });
+  if (externe) versPanneau('analyse', contexte);
+  else void afficherPhrase(vuePhrase, contexte);
+}
+
+function analyser() {
+  fermerFiche(false);
+  annulerAttente();
+  video.pause();
+  montrerEtat(false);
+  montrer('phrase');
+  remplirAnalyse();
+}
+
+/** G et son bouton : ferme l'analyse si elle montre déjà la réplique en cours. */
+function basculerAnalyse() {
+  if (visible('phrase') && aAnalyser()[0]?.debut === analysee) basculerPanneau('phrase');
+  else analyser();
 }
 
 /* ---- Liste des répliques ---- */
+const lignesDetachees = () => lignes.map((l) => ({ heure: heure(Math.max(0, l.debut + decalage)), texte: l.texte }));
+
+function rangCourant() {
+  const courante = derniereCommencee(lignes, maintenant());
+  return courante ? lignes.indexOf(courante) : -1;
+}
+
 function construireListe() {
+  if (externe) versPanneau('lignes', lignesDetachees());
   liste.replaceChildren(...lignes.map((l) => {
     const b = el('button');
     b.type = 'button';
@@ -170,17 +338,13 @@ function construireListe() {
 }
 
 function surligner() {
+  if (externe) versPanneau('courante', rangCourant());
   liste.querySelector('.courante')?.classList.remove('courante');
   const courante = derniereCommencee(lignes, maintenant());
   if (!courante) return;
   const b = liste.children[lignes.indexOf(courante)] as HTMLElement | undefined;
   b?.classList.add('courante');
-  if (!liste.hidden) b?.scrollIntoView({ block: 'nearest' });
-}
-
-function basculerListe() {
-  liste.hidden = !liste.hidden;
-  surligner();
+  if (onglet === 'repliques') b?.scrollIntoView({ block: 'nearest' });
 }
 
 /* ---- Lecture ---- */
@@ -209,7 +373,7 @@ function annulerAttente() {
   if (!attente) return false;
   window.clearTimeout(attente);
   attente = 0;
-  $('lecture').textContent = '▶';
+  montrerEtat(false);
   return true;
 }
 
@@ -248,6 +412,7 @@ function basculerRepetition() {
   const enSilence = annulerAttente();
   repetee = undefined;
   majRepetition();
+  annoncer(repeter ? 'Répétition de la réplique' : 'Répétition arrêtée');
   if (!repeter) {
     if (enSilence) void video.play();
     return;
@@ -273,6 +438,7 @@ function changerVitesse() {
   vitesse = VITESSES[(VITESSES.indexOf(vitesse) + 1) % VITESSES.length];
   ecrire('vitesse', vitesse);
   appliquerVitesse();
+  annoncer(`Vitesse ${$('vitesse').textContent}`);
   reveiller();
 }
 
@@ -329,26 +495,23 @@ function majModes() {
   $('mode-pause').setAttribute('aria-pressed', String(pauseParReplique));
   $('mode-masque').setAttribute('aria-pressed', String(masque));
   liste.classList.toggle('masquees', masque);
+  if (externe) versPanneau('masque', masque);
 }
 function basculerPause() {
   pauseParReplique = !pauseParReplique;
   // Activé sur la toute fin d'une réplique : ne pas s'arrêter aussitôt dessus.
   arretee = aLInstant(lignes, maintenant()).find((l) => l.fin - maintenant() <= 0.3)?.debut ?? -1;
   ecrire('mode-pause', pauseParReplique);
+  annoncer(pauseParReplique ? 'Pause après chaque réplique' : 'Lecture continue');
   majModes();
 }
 function basculerMasque() {
   masque = !masque;
   revelee = -1;
   ecrire('mode-masque', masque);
+  annoncer(masque ? 'Sous-titres masqués (V pour voir)' : 'Sous-titres affichés');
   majModes();
   dessiner(true);
-}
-function basculerReglages(ouvert = reglages.hidden) {
-  reglages.hidden = !ouvert;
-  if (ouvert) fermerFiche(false);
-  $('btn-reglages').setAttribute('aria-expanded', String(ouvert));
-  reveiller();
 }
 /** Reprend les préférences, modifiables ici comme depuis l'accueil. */
 export function appliquerPreferences() {
@@ -360,6 +523,7 @@ export function appliquerPreferences() {
   cadre.classList.toggle('couleurs', p.couleurs);
   $<HTMLSelectElement>('furigana').value = p.furigana;
   $<HTMLInputElement>('couleurs').checked = p.couleurs;
+  $<HTMLInputElement>('grammaire').checked = p.grammaire;
   $('legende').hidden = !p.couleurs;
   majModes();
   dessiner(true);
@@ -415,8 +579,10 @@ export async function ouvrirVideo(chemin: string) {
   $('accueil').hidden = true;
   $('lecteur').hidden = false;
   fiche.hidden = true;
-  panneauPhrase.hidden = true;
-  basculerReglages(false);
+  analysee = -1;
+  contexte = null;
+  vuePhrase.replaceChildren();
+  ancrer(null);
 
   choix.replaceChildren(new Option('Aucun', ''));
   for (const c of candidats) {
@@ -440,6 +606,7 @@ export async function ouvrirVideo(chemin: string) {
   }, { once: true });
   const nom = nomDe(chemin);
   $('titre').textContent = nom.replace(/\.[^.]+$/, '').replace(/[\[({][^\])}]*[\])}]/g, '').trim() || nom;
+  if (externe) versPanneau('titre', $('titre').textContent ?? '');
   document.title = `${$('titre').textContent} · Kaiwa Anime`;
   regler(reprise.decalage ?? 0);
   reveiller();
@@ -447,6 +614,8 @@ export async function ouvrirVideo(chemin: string) {
 }
 
 export function fermerVideo() {
+  ancrer(null);
+  fermerExterne();
   oublierRepetee();
   enregistrer();
   video.pause();
@@ -476,18 +645,15 @@ export const touches: Record<string, () => void> = {
   a: () => dansFiche('.ajout > button'),
   k: () => dansFiche('[data-marque=connu]'),
   i: () => dansFiche('[data-marque=ignore]'),
-  g: analyser,
-  t: basculerListe,
+  g: basculerAnalyse,
+  t: () => basculerPanneau('repliques'),
   p: basculerPause,
   m: basculerMasque,
   v: reveler,
   f: () => void pleinEcran(),
+  // Échap ferme ce qui est ouvert, du plus proche au plus large : fiche, panneau, plein écran.
   Escape: () => {
-    if (!reglages.hidden) basculerReglages(false);
-    else if (fermerFiche(true)) return;
-    else if (!panneauPhrase.hidden) panneauPhrase.hidden = true;
-    else if (!liste.hidden) liste.hidden = true;
-    else void pleinEcran(false);
+    if (!fermerMenu() && !fermerFiche(true) && !fermerPanneau()) void pleinEcran(false);
   },
 };
 
@@ -500,9 +666,35 @@ export function initialiser(retour: () => void) {
   $('repeter').addEventListener('click', basculerRepetition);
   $('vitesse').addEventListener('click', changerVitesse);
   $('plein').addEventListener('click', touches.f);
-  $('btn-phrase').addEventListener('click', analyser);
-  $('btn-repliques').addEventListener('click', basculerListe);
-  $('btn-reglages').addEventListener('click', () => basculerReglages());
+  $('btn-phrase').addEventListener('click', basculerAnalyse);
+  $('btn-repliques').addEventListener('click', () => basculerPanneau('repliques'));
+  $('btn-reglages').addEventListener('click', () => basculerPanneau('reglages'));
+  $('onglet-phrase').addEventListener('click', analyser);
+  installerPoignee(() => fermerFiche(false));
+  majMenu();
+  $('btn-disposition').addEventListener('click', () => {
+    $('menu-disposition').hidden = !$('menu-disposition').hidden;
+    $('btn-disposition').setAttribute('aria-expanded', String(!$('menu-disposition').hidden));
+  });
+  for (const b of $('menu-disposition').querySelectorAll('button')) {
+    b.addEventListener('click', () => { fermerMenu(); placer(b.dataset.position as Position); });
+  }
+  document.addEventListener('pointerdown', (e) => {
+    if (!(e.target as Element).closest('.disposition')) fermerMenu();
+  });
+  // Demandes de la fenêtre séparée.
+  void duPanneau('pret', envoyerTout);
+  void duPanneau('onglet', (vue) => { externe = vue; marquerBoutons(); versPanneau('courante', rangCourant()); });
+  void duPanneau('analyser', analyser);
+  void duPanneau('aller', (i) => aller(lignes[i]?.debut));
+  void duPanneau('rattacher', () => placer(ancrage()));
+  void duPanneau('touche', (touche) => touches[touche]?.());
+  void duPanneau('connaissances', () => void recolorer());
+  $('onglet-repliques').addEventListener('click', () => montrer('repliques'));
+  $('onglet-reglages').addEventListener('click', () => montrer('reglages'));
+  $('fermer-panneau').addEventListener('click', fermerPanneau);
+  // Une case ou une liste qui garde le focus capterait les raccourcis du lecteur.
+  $('reglages').addEventListener('change', (e) => (e.target as HTMLElement).blur());
   $('mode-pause').addEventListener('click', basculerPause);
   $('mode-masque').addEventListener('click', basculerMasque);
   $('caler').addEventListener('click', caler);
@@ -523,21 +715,27 @@ export function initialiser(retour: () => void) {
     preferer('couleurs', (e.target as HTMLInputElement).checked);
     appliquerPreferences();
   });
+  $('grammaire').addEventListener('change', (e) => {
+    preferer('grammaire', (e.target as HTMLInputElement).checked);
+    appliquerPreferences();
+  });
   $('legende').replaceChildren(...legende());
   barre.addEventListener('input', () => { oublierRepetee(); arretee = -1; video.currentTime = Number(barre.value); });
-  volume.addEventListener('input', () => { video.volume = Number(volume.value); });
+  const majSon = () => $('muet').classList.toggle('coupe', video.muted || video.volume === 0);
+  volume.addEventListener('input', () => { video.muted = false; video.volume = Number(volume.value); });
+  $('muet').addEventListener('click', () => { video.muted = !video.muted; });
+  video.addEventListener('volumechange', majSon);
 
-  // Un clic sur l'image ferme d'abord ce qui est ouvert (et reprend la lecture), sinon lecture / pause.
+  // Un clic sur l'image ferme la fiche d'un mot (et reprend la lecture), sinon lecture / pause.
+  // Le panneau, lui, reste jusqu'à ce qu'on le ferme.
   video.addEventListener('click', () => {
-    if (!reglages.hidden) basculerReglages(false);
-    else if (!fermerFiche(true)) basculer();
+    if (!fermerFiche(true)) basculer();
   });
   video.addEventListener('play', () => {
     window.clearTimeout(attente);
     attente = 0;
-    $('lecture').textContent = '⏸';
+    montrerEtat(true);
     fermerFiche(false);
-    panneauPhrase.hidden = true;
     if (!discret) reveiller();
     discret = false;
     requestAnimationFrame(boucle);
@@ -545,7 +743,7 @@ export function initialiser(retour: () => void) {
   video.addEventListener('pause', () => {
     // Silence d'une répétition : rien ne bouge à l'écran, le sous-titre reste lisible.
     if (attente) return;
-    $('lecture').textContent = '▶';
+    montrerEtat(false);
     enregistrer();
     reveiller();
   });

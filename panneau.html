@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Analyse · Kaiwa Anime</title>
+</head>
+<body>
+  <aside id="panneau" class="detache">
+    <header>
+      <div role="tablist">
+        <button id="onglet-phrase" type="button" role="tab">Analyse</button>
+        <button id="onglet-repliques" type="button" role="tab">Répliques</button>
+      </div>
+      <button id="rattacher" type="button">Rattacher</button>
+    </header>
+    <div id="phrase" class="vue" role="tabpanel"><p class="note">Appuie sur G dans le lecteur pour analyser une réplique.</p></div>
+    <div id="repliques" class="vue" role="tabpanel" hidden></div>
+  </aside>
+  <script type="module" src="/src/panneau.ts"></script>
+</body>
+</html>

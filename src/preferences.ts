@@ -2,12 +2,13 @@ import { ecrire, el, lire } from './outils';
 import type { Mot, Savoir } from './types';
 
 export type Furigana = 'inconnus' | 'toujours' | 'jamais';
-export interface Preferences { furigana: Furigana; couleurs: boolean; seuil: number }
+export interface Preferences { furigana: Furigana; couleurs: boolean; seuil: number; grammaire: boolean }
 
 export const preferences = (): Preferences => ({
   furigana: lire<Furigana>('furigana', 'inconnus'),
   couleurs: lire('couleurs', true),
   seuil: lire('seuil-connu', 4),
+  grammaire: lire('grammaire', true),
 });
 
 export const regler = <K extends keyof Preferences>(cle: K, valeur: Preferences[K]) =>

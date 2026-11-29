@@ -61,8 +61,14 @@ chaque série forme une rangée ; « Vocabulaire » apparaît au survol d'un ép
 vignettes sont tirées des vidéos à mesure qu'elles deviennent visibles. « Ouvrir une vidéo » ouvre un fichier isolé. On
 peut aussi glisser-déposer, ou passer un chemin au lancement. Un dossier se retire dans « Paramètres ».
 
-**Lecteur** : clic sur un mot pour sa fiche ; clic sur l'image pour la fermer et reprendre. Les commandes s'effacent
-pendant la lecture. Les `.srt` du même épisode sont cherchés dans le dossier de la vidéo et ses sous-dossiers.
+**Panneau** : on glisse son bord pour le redimensionner (double-clic pour revenir). L'icône en haut du panneau le place
+à droite (défaut), à gauche, en haut, en bas, ou dans une **fenêtre séparée** (analyse et répliques ; les réglages
+restent à côté de la vidéo). « Rattacher » ou la fermeture de la fenêtre reviennent au lecteur.
+
+**Lecteur** : une seule barre en bas (survol d'une icône : son nom et sa touche). Analyse, répliques et réglages
+partagent un panneau à droite, à onglets ; il reste ouvert jusqu'à « × », Échap ou un second clic sur son icône. En
+pause, l'analyse suit la réplique à l'écran. Clic sur un mot pour sa fiche ; clic sur l'image pour la fermer et
+reprendre. Les commandes s'effacent pendant la lecture. Les `.srt` du même épisode sont cherchés dans le dossier de la vidéo et ses sous-dossiers.
 
 | Touche | Action |
 |---|---|
@@ -82,12 +88,22 @@ pendant la lecture. Les `.srt` du même épisode sont cherchés dans le dossier 
 **Analyse de phrase** : règles locales (`src-tauri/src/grammaire.rs`) : rôle des particules, formes verbales et
 tournures courantes, avec le sens JMdict. Elle ne traduit pas la phrase et n'explique que ce qui est listé.
 
+## Grammaire des leçons
+
+Quand une réplique emploie un point de grammaire d'une leçon commencée, une pastille discrète le nomme au-dessus du
+sous-titre (clic : analyse). L'analyse liste les points reconnus, avec l'unité et son objectif, y compris ceux « à
+venir ». Les formes omniprésentes (ます, forme en て, あります…) ne sont pas signalées sous la vidéo. Désactivable dans les
+réglages. Les motifs sont écrits dans `src-tauri/src/lecons.rs` (unités L2 à L12) : ils peuvent se tromper, et une leçon
+ajoutée dans Kaiwa n'est pas reconnue sans règle.
+
 ## Explication par l'IA (via Kaiwa)
 
-Dans l'analyse d'une phrase, « Expliquer avec l'IA » donne une traduction et une explication. La demande passe par la
-fonction Edge `sample` de Kaiwa : la clé de l'API Claude reste côté serveur et le plafond mensuel du compte
-s'applique. Niveau `default` (Sonnet), environ 0,01 $ par explication (estimation). La réplique, ses voisines et le nom
-de l'épisode sont envoyés ; rien d'autre.
+Dans l'onglet Analyse, « Traduire et expliquer avec l'IA » affiche la traduction sous la phrase japonaise, chaque
+groupe français de la même couleur que le mot qu'il traduit ; survoler l'un éclaire l'autre et montre le détail du mot.
+Suivent quelques points expliqués et une remarque sur le ton. La correspondance vient de l'IA : elle peut être
+approximative. La demande passe par la fonction Edge `sample` de Kaiwa : la clé de l'API Claude reste côté serveur et le
+plafond mensuel du compte s'applique. Niveau `default` (Sonnet), de l'ordre de 0,01 $ par réplique (estimation). La
+réplique, ses voisines et le nom de l'épisode sont envoyés ; rien d'autre.
 
 Première fois sur un ordinateur :
 1. « Choisir le fichier .env.local » de Kaiwa (seules l'adresse et la clé publique sont lues), ou saisir ces deux valeurs.
