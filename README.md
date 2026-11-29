@@ -53,6 +53,14 @@ npm run app
 
 Application installable : `npm run tauri build`.
 
+## Windows
+
+GitHub Actions construit l'installateur (`.github/workflows/windows.yml`) à chaque envoi : onglet « Actions », dernier
+passage « Windows », fichier `kaiwa-anime-windows` en bas de page. L'installateur n'est pas signé : Windows SmartScreen
+demande « Informations complémentaires » puis « Exécuter quand même ». Vidéos et sous-titres sont à copier sur ce PC ;
+la connexion à Kaiwa y est à refaire, et les reprises, mots marqués et envois en attente restent propres à chaque
+ordinateur.
+
 ## Utilisation
 
 **Accueil** : « Ajouter un dossier » (celui d'une série, ou celui qui les contient). L'épisode en cours est à la une,
