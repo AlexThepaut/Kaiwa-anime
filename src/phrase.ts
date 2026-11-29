@@ -194,8 +194,7 @@ export async function afficherPhrase(panneau: HTMLElement, contexte: Contexte) {
   const texte = contexte.phrase;
   const numero = ++demande;
   const original = japonais('p', texte, 'original');
-  panneau.replaceChildren(original);
-  panneau.scrollTop = 0;
+  // L'ancienne analyse reste affichée jusqu'à ce que la nouvelle soit prête : pas de clignotement.
   try {
     const r = await invoke<Analyse>('analyser_phrase', { texte });
     if (numero !== demande) return;
@@ -209,7 +208,8 @@ export async function afficherPhrase(panneau: HTMLElement, contexte: Contexte) {
     const presentes = new Map(r.blocs.map((b) => [famille(b), FAMILLES[b.nature]?.[1] ?? 'autre']));
     legende.append(...[...presentes].map(([classe, nom]) => el('span', nom, classe)));
 
-    panneau.append(traduction, legende, detail, ...lecons(r.lecons));
+    panneau.replaceChildren(original, traduction, legende, detail, ...lecons(r.lecons));
+    panneau.scrollTop = 0;
     if (r.tournures.length) {
       panneau.append(section('Tournures repérées', liste('cartes tournures', r.tournures.map((t) => {
         const li = el('li');
@@ -220,6 +220,6 @@ export async function afficherPhrase(panneau: HTMLElement, contexte: Contexte) {
     panneau.append(explication, el('p', 'Analyse automatique par règles : elle peut se tromper.', 'note'));
     void proposer({ traduction, details: explication, colorier: liens.francaise }, contexte);
   } catch (e) {
-    if (numero === demande) panneau.append(el('p', String(e), 'note'));
+    if (numero === demande) panneau.replaceChildren(original, el('p', String(e), 'note'));
   }
 }

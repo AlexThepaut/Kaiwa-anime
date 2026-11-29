@@ -5,6 +5,7 @@ import '@fontsource/zen-maru-gothic/700.css';
 import '@fontsource/shippori-mincho/700.css';
 import './style.css';
 import { quandConnaissancesChangent } from './connaissances';
+import { quandDemandeIA } from './explication';
 import { $, el } from './outils';
 import { afficherPhrase } from './phrase';
 import { duLecteur, versLecteur, type LigneDetachee, type OngletDetache } from './pont';
@@ -55,6 +56,7 @@ async function demarrer() {
   $('rattacher').addEventListener('click', () => versLecteur('rattacher', null));
   // Connexion à Kaiwa faite ici : le lecteur doit recolorer ses sous-titres.
   quandConnaissancesChangent(() => versLecteur('connaissances', null));
+  quandDemandeIA(() => versLecteur('pause', null));
   // Les raccourcis du lecteur marchent aussi depuis cette fenêtre.
   document.addEventListener('keydown', (e) => {
     if (e.metaKey || e.ctrlKey || e.altKey || e.target instanceof HTMLInputElement) return;

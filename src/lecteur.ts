@@ -5,6 +5,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
 import { remplirFiche } from './fiche';
 import { $, ecrire, ecrireReprise, el, lire, lireReprise, nomDe } from './outils';
+import { quandDemandeIA } from './explication';
 import { afficherPhrase } from './phrase';
 import { afficherMot, legende, preferences, regler as preferer, type Furigana } from './preferences';
 import { aLInstant, derniereCommencee, heure, laPlusProche, precedente, suivante } from './repliques';
@@ -81,8 +82,8 @@ function dessiner(force = false, garderFiche = false) {
   affichees = signature;
   if (!garderFiche) fermerFiche(false);
   surligner();
-  // En pause, l'analyse ouverte suit la réplique à l'écran.
-  if (!force && visible('phrase') && video.paused && !attente && actives.length && actives[0].debut !== analysee) remplirAnalyse();
+  // L'analyse ouverte suit la réplique à l'écran ; entre deux répliques, la dernière reste affichée.
+  if (!force && visible('phrase') && actives.length && actives.map((l) => l.texte).join('\n') !== contexte?.phrase) remplirAnalyse();
   if (masque && actives.length && !actives.some((l) => l.debut === revelee)) {
     const b = el('button', 'Voir le sous-titre (V)', 'voir');
     b.type = 'button';
@@ -682,6 +683,10 @@ export function initialiser(retour: () => void) {
   document.addEventListener('pointerdown', (e) => {
     if (!(e.target as Element).closest('.disposition')) fermerMenu();
   });
+  // Demander une traduction met en pause : la réplique ne doit pas défiler pendant que l'IA répond.
+  const arreter = () => { annulerAttente(); video.pause(); montrerEtat(false); };
+  quandDemandeIA(arreter);
+  void duPanneau('pause', arreter);
   // Demandes de la fenêtre séparée.
   void duPanneau('pret', envoyerTout);
   void duPanneau('onglet', (vue) => { externe = vue; marquerBoutons(); versPanneau('courante', rangCourant()); });

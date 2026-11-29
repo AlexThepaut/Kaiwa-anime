@@ -25,6 +25,7 @@ export interface VersLecteur {
   rattacher: null;
   touche: string;
   connaissances: null;
+  pause: null;
 }
 
 const NOM = 'panneau';

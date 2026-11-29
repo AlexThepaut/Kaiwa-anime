@@ -126,7 +126,12 @@ export async function connexion(zone: HTMLElement, ensuite: () => void) {
   );
 }
 
+const abonnes: (() => void)[] = [];
+/** Prévient quand l'utilisateur demande quelque chose à l'IA. */
+export const quandDemandeIA = (f: () => void) => { abonnes.push(f); };
+
 async function demander(zones: Zones, contexte: Contexte, refaire = false) {
+  abonnes.forEach((f) => f());
   const zone = zones.traduction;
   zones.details.replaceChildren();
   zone.replaceChildren(el('p', 'L’IA traduit…', 'note'));

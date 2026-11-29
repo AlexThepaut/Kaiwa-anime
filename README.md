@@ -79,8 +79,8 @@ peut aussi glisser-déposer, ou passer un chemin au lancement. Un dossier se ret
 restent à côté de la vidéo). « Rattacher » ou la fermeture de la fenêtre reviennent au lecteur.
 
 **Lecteur** : une seule barre en bas (survol d'une icône : son nom et sa touche). Analyse, répliques et réglages
-partagent un panneau à droite, à onglets ; il reste ouvert jusqu'à « × », Échap ou un second clic sur son icône. En
-pause, l'analyse suit la réplique à l'écran. Clic sur un mot pour sa fiche ; clic sur l'image pour la fermer et
+partagent un panneau à droite, à onglets ; il reste ouvert jusqu'à « × », Échap ou un second clic sur son icône. L'analyse
+suit la réplique à l'écran, en lecture comme en pause ; demander une traduction à l'IA met la vidéo en pause. Clic sur un mot pour sa fiche ; clic sur l'image pour la fermer et
 reprendre. Les commandes s'effacent pendant la lecture. Les `.srt` du même épisode sont cherchés dans le dossier de la vidéo et ses sous-dossiers.
 
 | Touche | Action |
