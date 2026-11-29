@@ -84,8 +84,9 @@ jobs:
         run: |
           $essai = Join-Path $env:RUNNER_TEMP essai
           Copy-Item -Recurse portable $essai
-          & (Join-Path $essai ffmpeg.exe) -hide_banner -version | Select-Object -First 1
-          if ($LASTEXITCODE -ne 0) { throw "ffmpeg ne démarre pas." }
+          $version = & (Join-Path $essai ffmpeg.exe) -hide_banner -version
+          if ($LASTEXITCODE -ne 0) { throw "ffmpeg ne démarre pas (code $LASTEXITCODE)." }
+          Write-Host $version[0]
           & (Join-Path $essai whisper-cli.exe) --help *> $null
           if ($LASTEXITCODE -ne 0) { throw "whisper-cli ne démarre pas (code $LASTEXITCODE)." }
           $app = Start-Process -FilePath (Join-Path $essai "Kaiwa Anime.exe") -WorkingDirectory $essai -PassThru
