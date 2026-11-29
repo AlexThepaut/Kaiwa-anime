@@ -365,3 +365,7 @@ dd { margin: 0; color: var(--ink-soft); }
 .ligne-episode small.suivi { color: var(--accent); font-weight: 700; }
 .ligne-episode small.suivi:empty { display: none; }
 .titre-serie > button:not(.lien) { border-radius: 999px; font-size: 13px; }
+
+/* ---- Saisons ---- */
+select.saison { align-self: center; border-radius: 999px; padding: 3px 12px; font-size: 14px; }
+.saison-episodes > .titre-serie { margin-top: 26px; }

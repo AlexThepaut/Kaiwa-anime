@@ -104,6 +104,19 @@ fn vignette_video(chemin: PathBuf, instant: Option<f64>, largeur: u32) -> Result
     medias::vignette(&chemin, instant, largeur)
 }
 
+/// Ce que la fenêtre de cette machine sait décoder.
+#[tauri::command]
+fn declarer_hevc(lisible: bool) {
+    medias::declarer_hevc(lisible);
+}
+
+/// Parmi ces vidéos, celles qu'il faudra convertir avant de les regarder.
+#[tauri::command(async)]
+fn a_convertir(app: AppHandle, videos: Vec<PathBuf>) -> Result<Vec<bool>, String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("videos");
+    Ok(videos.iter().map(|v| est_video(v) && medias::a_convertir(v) && medias::deja_preparee(v, &cache).is_none()).collect())
+}
+
 #[tauri::command]
 fn preparer(app: AppHandle, taches: State<Arc<Taches>>, demandes: Vec<Demande>, devant: bool) {
     taches.ajouter(&app, demandes.into_iter().filter(|d| est_video(&d.video)).collect(), devant);
@@ -530,6 +543,8 @@ pub fn run() {
             parts,
             marquer,
             vignette_video,
+            declarer_hevc,
+            a_convertir,
             preparer,
             annuler_taches,
             etat_taches,

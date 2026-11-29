@@ -70,7 +70,7 @@ ordinateur.
 ## Utilisation
 
 **Accueil** : « Ajouter un dossier » (celui d'une série, ou celui qui les contient). L'épisode en cours est à la une,
-chaque série forme une rangée ; « Vocabulaire » apparaît au survol d'un épisode. Le titre d'une série (ou « Tous les
+chaque série forme une rangée ; un anime rangé en « Saison 1 », « Saison 2 »… reste une seule série, avec un choix de saison (les autres sous-dossiers à vidéos, comme « OVA », s'y ajoutent) ; « Vocabulaire » apparaît au survol d'un épisode. Le titre d'une série (ou « Tous les
 épisodes ») ouvre sa page, avec la liste des épisodes par tranches de dix (Échap pour revenir). Les
 vignettes sont tirées des vidéos à mesure qu'elles deviennent visibles. « Ouvrir une vidéo » ouvre un fichier isolé. On
 peut aussi glisser-déposer, ou passer un chemin au lancement. Un dossier se retire dans « Paramètres ».
@@ -106,6 +106,8 @@ tournures courantes, avec le sens JMdict. Elle ne traduit pas la phrase et n'exp
 
 ffmpeg et whisper.cpp sont **embarqués** dans l'app (rien à installer) ; tout se fait sur l'ordinateur.
 
+- **Codecs** : si cette machine ne décode pas l'image (HEVC sous Windows sans prise en charge, H.264 10 bits), la vidéo
+  est convertie comme un MKV, ce qui peut prendre plusieurs minutes par épisode. Les vignettes passent alors par ffmpeg.
 - **MKV** : converti en MP4 à la première ouverture (ou d'avance avec « Préparer » sur la page de la série). La vidéo
   H.264 8 bits est recopiée, ce qui est rapide ; le reste (10 bits…) est réencodé, bien plus long. Les sous-titres
   textuels japonais du MKV sont extraits ; les sous-titres en images ne sont pas lus. Les MP4 convertis restent dans le

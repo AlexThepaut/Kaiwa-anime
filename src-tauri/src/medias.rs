@@ -10,6 +10,13 @@ use std::time::UNIX_EPOCH;
 
 pub const ANNULE: &str = "Annulé.";
 
+/// La fenêtre sait-elle décoder le HEVC ? Oui sur macOS ; ailleurs, elle le dit au démarrage.
+static HEVC: AtomicBool = AtomicBool::new(cfg!(target_os = "macos"));
+
+pub fn declarer_hevc(lisible: bool) {
+    HEVC.store(lisible, Ordering::SeqCst);
+}
+
 /// Chemin d'un outil : à côté du programme ; en développement et en test, dans `src-tauri/binaries/`.
 fn outil(nom: &str) -> Result<PathBuf, String> {
     let exe = std::env::consts::EXE_SUFFIX;
@@ -118,11 +125,15 @@ pub fn pistes_texte(sonde: &Sonde) -> Vec<(usize, &'static str)> {
 
 /// La vidéo peut-elle être reprise telle quelle dans un MP4 que la fenêtre sait lire ?
 pub fn video_copiable(f: &Flux) -> bool {
+    copiable(f, HEVC.load(Ordering::SeqCst))
+}
+
+fn copiable(f: &Flux, hevc: bool) -> bool {
     let huit_bits = f.details.contains("yuv420p") && !f.details.contains("yuv420p10") && !f.details.contains("yuv420p12");
     match f.codec.as_str() {
         "h264" => huit_bits,
         // Safari lit le HEVC ; sous Windows cela dépend de la machine.
-        "hevc" => cfg!(target_os = "macos"),
+        "hevc" => hevc,
         _ => false,
     }
 }
@@ -217,8 +228,18 @@ pub fn cle(video: &Path) -> String {
     format!("{hache:016x}")
 }
 
+/// Un MKV se convertit toujours ; un autre fichier seulement si son image ne pourrait pas s'afficher.
 pub fn a_convertir(video: &Path) -> bool {
-    video.extension().is_some_and(|x| x.eq_ignore_ascii_case("mkv"))
+    let extension = video.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
+    match extension.as_str() {
+        "mkv" => true,
+        "mp4" | "m4v" | "mov" => sonder(video).is_ok_and(|s| illisible(&s, HEVC.load(Ordering::SeqCst))),
+        _ => false,
+    }
+}
+
+fn illisible(sonde: &Sonde, hevc: bool) -> bool {
+    sonde.flux.iter().find(|f| f.genre == "Video").is_some_and(|v| matches!(v.codec.as_str(), "h264" | "hevc") && !copiable(v, hevc))
 }
 
 #[derive(Debug)]
@@ -376,6 +397,16 @@ mod tests {
         let a: Vec<_> = a.iter().map(|x| x.to_string_lossy().into_owned()).collect();
         assert!(a.windows(2).any(|w| w == ["-map", "0:2"]) && a.windows(2).any(|w| w == ["-c:a", "aac"]), "{a:?}");
         assert!(!a.windows(2).any(|w| w == ["-c:v", "copy"]));
+    }
+
+    #[test]
+    fn hevc_illisible_selon_la_machine() {
+        let s = analyser_sonde("  Stream #0:0[0x1](und): Video: hevc (Main 10) (hvc1 / 0x31637668), yuv420p10le(tv), 1280x720");
+        assert!(illisible(&s, false) && !illisible(&s, true));
+        let h264 = analyser_sonde("  Stream #0:0: Video: h264 (High), yuv420p(progressive), 640x360");
+        assert!(!illisible(&h264, false));
+        let dix_bits = analyser_sonde("  Stream #0:0: Video: h264 (High 10), yuv420p10le, 640x360");
+        assert!(illisible(&dix_bits, true));
     }
 
     #[test]

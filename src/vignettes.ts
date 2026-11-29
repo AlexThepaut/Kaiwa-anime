@@ -34,8 +34,13 @@ function noire(dessin: CanvasRenderingContext2D, l: number, h: number) {
 }
 
 async function capturer(chemin: string, instant: number | null, largeur: number) {
-  // La fenêtre ne décode pas le MKV : ffmpeg tire l'image.
-  if (/\.mkv$/i.test(chemin)) return invoke<string>('vignette_video', { chemin, instant, largeur });
+  // Ce que la fenêtre ne décode pas (MKV, HEVC sous Windows…), ffmpeg en tire l'image.
+  const parFfmpeg = () => invoke<string>('vignette_video', { chemin, instant, largeur });
+  if (/\.mkv$/i.test(chemin)) return parFfmpeg();
+  return capturerIci(chemin, instant, largeur).then((image) => image ?? parFfmpeg(), parFfmpeg);
+}
+
+async function capturerIci(chemin: string, instant: number | null, largeur: number) {
   await invoke('autoriser_video', { chemin });
   const video = document.createElement('video');
   video.muted = true;
@@ -44,6 +49,7 @@ async function capturer(chemin: string, instant: number | null, largeur: number)
   try {
     video.src = convertFileSrc(chemin);
     await attendre(video, 'loadeddata');
+    if (!video.videoWidth) return null;
     // Par défaut : au quart de l'épisode, passé le générique.
     video.currentTime = Math.min(instant ?? video.duration * 0.25, Math.max(0, video.duration - 1));
     await attendre(video, 'seeked');

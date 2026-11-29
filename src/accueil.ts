@@ -17,6 +17,33 @@ export function ajouterDossier(dossier: string) {
 
 type Ouvrir = (video: string) => void;
 
+interface Saison { nom: string; fiches: Fiche[] }
+interface Anime { cle: string; nom: string; saisons: Saison[] }
+
+/** Saison choisie par l'utilisateur, le temps de la session. */
+const choisies = new Map<string, number>();
+
+const toutes = (a: Anime) => a.saisons.flatMap((s) => s.fiches);
+
+/** La saison à montrer : celle choisie, sinon celle de l'épisode à regarder. */
+function saisonDe(a: Anime) {
+  const suivante = aLaUne([toutes(a)]);
+  const i = choisies.get(a.cle) ?? a.saisons.findIndex((s) => suivante && s.fiches.includes(suivante));
+  return Math.min(Math.max(i, 0), a.saisons.length - 1);
+}
+
+function selecteur(a: Anime, changer: (i: number) => void) {
+  const s = el('select', '', 'saison');
+  s.setAttribute('aria-label', `Saison de ${a.nom}`);
+  a.saisons.forEach((saison, i) => s.add(new Option(saison.nom, String(i))));
+  s.value = String(saisonDe(a));
+  s.addEventListener('change', () => {
+    choisies.set(a.cle, Number(s.value));
+    changer(Number(s.value));
+  });
+  return s;
+}
+
 interface Fiche {
   serie: string;
   episode: Episode;
@@ -135,8 +162,8 @@ function une(f: Fiche, ouvrir: Ouvrir, titre = f.episode.titre, surtitre = f.ser
   return bloc;
 }
 
-/** Une série : rangée à faire défiler. `voir` ouvre la page de la série. */
-function rangee(titre: string, fiches: Fiche[], ouvrir: Ouvrir, courante?: Fiche, voir?: () => void) {
+/** Une série : rangée à faire défiler. `voir` ouvre la page de la série ; `choix` sert à changer de saison. */
+function rangee(titre: string, fiches: Fiche[], ouvrir: Ouvrir, courante?: Fiche, voir?: () => void, choix?: HTMLElement) {
   const bloc = el('section', '', 'serie');
   const bande = el('div', '', 'bande');
   bande.append(...fiches.map((f) => carte(f, ouvrir)));
@@ -148,7 +175,7 @@ function rangee(titre: string, fiches: Fiche[], ouvrir: Ouvrir, courante?: Fiche
   const tete = el('div', '', 'titre-serie');
   const nom = el('h3');
   nom.append(voir ? bouton(`${titre} ›`, 'vers-serie', voir) : titre);
-  tete.append(nom, el('span', `${fiches.length} épisode${fiches.length > 1 ? 's' : ''}`, 'note'));
+  tete.append(nom, ...(choix ? [choix] : []), el('span', `${fiches.length} épisode${fiches.length > 1 ? 's' : ''}`, 'note'));
   const piste = el('div', '', 'piste');
   piste.append(gauche, bande, droite);
   bloc.append(tete, piste);
@@ -203,25 +230,25 @@ async function afficherParts(liste: HTMLElement, fiches: Fiche[]) {
   });
 }
 
+/** Propose « Préparer » sur les vidéos que cette machine ne lirait pas telles quelles. */
+async function signalerConversions(liste: HTMLElement, fiches: Fiche[]) {
+  const aVoir = fiches.map((f, i) => ({ f, ligne: liste.children[i] })).filter(({ f }) => f.episode.video && !aPreparer(f));
+  if (!aVoir.length) return;
+  const reponses = await invoke<boolean[]>('a_convertir', { videos: aVoir.map(({ f }) => f.episode.video!) });
+  aVoir.forEach(({ f, ligne }, i) => {
+    if (!reponses[i]) return;
+    const b = bouton('Préparer', 'vocabulaire-ligne', () => void preparer([demandeDe(f)]));
+    b.title = 'Convertir d’avance : cette vidéo ne se lirait pas telle quelle';
+    ligne.querySelector('.ligne-episode')?.after(b);
+  });
+}
+
 const TRANCHE = 10;
 
-/** Page d'une série : bandeau, puis les épisodes par tranches de dix. */
-function pageSerie(nom: string, fiches: Fiche[], ouvrir: Ouvrir) {
-  const blocs: HTMLElement[] = [];
-  const retour = bouton('← Accueil', 'retour-accueil', () => void retourAccueil());
-  retour.title = 'Retour à l’accueil (Échap)';
-  blocs.push(retour);
-  const vedette = aLaUne([fiches]);
-  if (vedette) {
-    const lisibles = fiches.filter((f) => f.episode.video).length;
-    const bandeau = une(vedette, ouvrir, nom, `${vedette.episode.titre} · ${lisibles} vidéo${lisibles > 1 ? 's' : ''} sur ${fiches.length} épisodes`);
-    bandeau.classList.add('bandeau');
-    blocs.push(bandeau);
-  } else {
-    blocs.push(el('h2', nom, 'titre-page'));
-  }
+/** La liste des épisodes d'une saison, par tranches de dix. */
+function listeEpisodes(fiches: Fiche[], ouvrir: Ouvrir, vedette: Fiche | undefined, entete: HTMLElement[]) {
   const tete = el('div', '', 'titre-serie');
-  tete.append(el('h3', 'Épisodes'));
+  tete.append(el('h3', 'Épisodes'), ...entete);
   const restants = fiches.filter(aPreparer);
   if (restants.length) {
     const tout = bouton(`Préparer ${restants.length} épisode${restants.length > 1 ? 's' : ''}`, '', () => void preparer(restants.map(demandeDe)));
@@ -235,6 +262,7 @@ function pageSerie(nom: string, fiches: Fiche[], ouvrir: Ouvrir) {
     liste.replaceChildren(...tranche.map((f) => ligne(f, ouvrir)));
     // Sans compte relié, la liste reste telle quelle.
     void afficherParts(liste, tranche).catch(() => {});
+    void signalerConversions(liste, tranche).catch(() => {});
     for (const [i, b] of [...tranches.children].entries()) b.setAttribute('aria-pressed', String(i * TRANCHE === debut));
   };
   if (fiches.length > TRANCHE) {
@@ -246,8 +274,35 @@ function pageSerie(nom: string, fiches: Fiche[], ouvrir: Ouvrir) {
     tete.append(tranches);
   }
   // La liste s'ouvre sur la tranche de l'épisode en cours.
-  montrer(vedette ? Math.floor(fiches.indexOf(vedette) / TRANCHE) * TRANCHE : 0);
-  blocs.push(tete, liste);
+  const courant = vedette ? fiches.indexOf(vedette) : -1;
+  montrer(courant > 0 ? Math.floor(courant / TRANCHE) * TRANCHE : 0);
+  return [tete, liste];
+}
+
+/** Page d'une série : bandeau, choix de la saison, épisodes. */
+function pageSerie(a: Anime, ouvrir: Ouvrir) {
+  const blocs: HTMLElement[] = [];
+  const retour = bouton('← Accueil', 'retour-accueil', () => void retourAccueil());
+  retour.title = 'Retour à l’accueil (Échap)';
+  blocs.push(retour);
+  const vedette = aLaUne([toutes(a)]);
+  if (vedette) {
+    const n = a.saisons.length;
+    const saison = a.saisons.find((s) => s.fiches.includes(vedette))?.nom;
+    const resume = [saison, vedette.episode.titre, n > 1 ? `${n} saisons` : `${toutes(a).length} épisodes`].filter(Boolean).join(' · ');
+    const bandeau = une(vedette, ouvrir, a.nom, resume);
+    bandeau.classList.add('bandeau');
+    blocs.push(bandeau);
+  } else {
+    blocs.push(el('h2', a.nom, 'titre-page'));
+  }
+  const zone = el('div', '', 'saison-episodes');
+  const montrer = () => {
+    const choix = a.saisons.length > 1 ? [selecteur(a, montrer)] : [];
+    zone.replaceChildren(...listeEpisodes(a.saisons[saisonDe(a)].fiches, ouvrir, vedette, choix));
+  };
+  montrer();
+  blocs.push(zone);
   return blocs;
 }
 
@@ -276,24 +331,36 @@ export async function afficherAccueil(ouvrir: Ouvrir) {
   dernierOuvrir = ouvrir;
   const listes = await Promise.all(dossiers().map(async (d) => ({ dossier: d, series: await invoke<Serie[]>('bibliotheque', { dossier: d }) })));
   if (numero !== demande) return;
-  const series = listes.flatMap((l) => l.series.map((s) => ({
-    cle: `${l.dossier}\n${s.nom}`, nom: s.nom, fiches: s.episodes.map((e) => fiche(s.nom, e)),
+  const series: Anime[] = listes.flatMap((l) => l.series.map((s) => ({
+    cle: `${l.dossier}\n${s.nom}`,
+    nom: s.nom,
+    saisons: s.saisons.map((saison) => ({
+      nom: saison.nom,
+      fiches: saison.episodes.map((e) => fiche(saison.nom ? `${s.nom} · ${saison.nom}` : s.nom, e)),
+    })),
   })));
   const ouverte = series.find((s) => s.cle === page);
   if (ouverte) {
-    $('series').replaceChildren(...pageSerie(ouverte.nom, ouverte.fiches, ouvrir));
+    $('series').replaceChildren(...pageSerie(ouverte, ouvrir));
     return;
   }
   page = null;
-  const vedette = aLaUne(series.map((s) => s.fiches));
+  const vedette = aLaUne(series.map(toutes));
   const blocs: HTMLElement[] = [];
   if (vedette) {
-    const serie = series.find((s) => s.fiches.includes(vedette))!;
+    const serie = series.find((s) => toutes(s).includes(vedette))!;
     blocs.push(une(vedette, ouvrir, undefined, undefined, bouton('Tous les épisodes', '', () => montrerPage(serie.cle))));
   }
-  const autres = series.flatMap((s) => s.fiches).filter((f) => f.entame && f !== vedette).sort((a, b) => b.quand - a.quand);
-  if (autres.length) blocs.push(rangee('À reprendre', autres, ouvrir));
-  blocs.push(...series.map((s) => rangee(s.nom, s.fiches, ouvrir, vedette, () => montrerPage(s.cle))));
+  const autres = series.flatMap(toutes).filter((f) => f.entame && f !== vedette).sort((a, b) => b.quand - a.quand);
+  // Hors de leur série, les épisodes disent d'où ils viennent.
+  const nommes = autres.map((f) => ({ ...f, episode: { ...f.episode, titre: `${f.serie} · ${f.episode.titre}` } }));
+  if (nommes.length) blocs.push(rangee('À reprendre', nommes, ouvrir));
+  const rangeeDe = (a: Anime): HTMLElement => {
+    const choix = a.saisons.length > 1 ? selecteur(a, () => bloc.replaceWith(rangeeDe(a))) : undefined;
+    const bloc: HTMLElement = rangee(a.nom, a.saisons[saisonDe(a)].fiches, ouvrir, vedette, () => montrerPage(a.cle), choix);
+    return bloc;
+  };
+  blocs.push(...series.map(rangeeDe));
   for (const l of listes.filter((l) => !l.series.length)) {
     blocs.push(el('p', `Aucune vidéo ni sous-titre trouvé dans « ${nomDe(l.dossier)} ».`, 'note'));
   }

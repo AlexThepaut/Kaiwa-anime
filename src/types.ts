@@ -18,7 +18,7 @@ export interface Bloc {
 export interface Point { nom: string; vu: boolean; unite: { id: string; titre: string; objectif: string } }
 export interface Analyse { blocs: Bloc[]; lecons: Point[]; tournures: { nom: string; explication: string }[] }
 export interface Episode { numero: number | null; titre: string; video: string | null; sous_titres: boolean }
-export interface Serie { nom: string; episodes: Episode[] }
+export interface Serie { nom: string; saisons: { nom: string; episodes: Episode[] }[] }
 export interface EtatKaiwa { configure: boolean; email: string | null }
 export interface Segment { fr: string; ja: string }
 export interface Explication { traduction: string; alignement?: Segment[]; points?: { japonais: string; explication: string }[]; nuance?: string }

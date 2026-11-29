@@ -31,6 +31,8 @@ async function ajouter(dossier: string) {
 
 initialiser(accueil);
 void suivreTaches();
+// Sous Windows, le décodage HEVC dépend de la machine : sans lui, l'app convertit.
+void invoke('declarer_hevc', { lisible: document.createElement('video').canPlayType('video/mp4; codecs="hvc1.2.4.L93.B0"') !== '' });
 quandConnaissancesChangent(() => void recolorer());
 $('parametres-accueil').addEventListener('click', () => void ouvrirParametres({
   dossiers: accueil,

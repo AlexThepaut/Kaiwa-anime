@@ -49,6 +49,7 @@ let analysee = -1; // début de la réplique analysée
 let effacement = 0;
 let demandee = ''; // vidéo qu'on veut voir, même pendant sa conversion
 let enConversion = false;
+let dejaRepris = ''; // vidéo rouverte après avoir constaté que son image ne s'affiche pas
 
 const dire = (texte: string) => { $('message').textContent = texte; };
 const maintenant = () => video.currentTime - decalage;
@@ -606,7 +607,7 @@ export async function ouvrirVideo(chemin: string) {
   reveiller();
 
   if (!ouverture.lecture) {
-    // Un MKV se convertit d'abord ; il passe devant le reste de la file.
+    // MKV, ou codec que cette machine ne décode pas : conversion d'abord, devant le reste de la file.
     enConversion = true;
     dire('Conversion de la vidéo…');
     const fin = attendre(chemin);
@@ -628,6 +629,14 @@ export async function ouvrirVideo(chemin: string) {
   if (reprise.sousTitres) proposer(reprise.sousTitres, nomDe(reprise.sousTitres));
   choix.value = reprise.sousTitres || candidats[0]?.chemin || '';
 
+  // La fenêtre a annoncé savoir lire, mais aucune image ne vient : on convertit.
+  const sansImage = async () => {
+    if (dejaRepris === chemin || demandee !== chemin) return;
+    dejaRepris = chemin;
+    await invoke('declarer_hevc', { lisible: false });
+    await ouvrirVideo(chemin);
+  };
+  video.addEventListener('loadedmetadata', () => { if (!video.videoWidth) void sansImage(); }, { once: true });
   video.src = convertFileSrc(lecture!);
   repeter = false;
   majRepetition();
