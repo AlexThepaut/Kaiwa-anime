@@ -55,8 +55,13 @@ Application installable : `npm run tauri build`.
 
 ## Windows
 
-GitHub Actions construit l'installateur (`.github/workflows/windows.yml`) à chaque envoi : onglet « Actions », dernier
-passage « Windows », fichier `kaiwa-anime-windows` en bas de page. L'installateur n'est pas signé : Windows SmartScreen
+GitHub Actions construit l'app (`.github/workflows/windows.yml`) à chaque envoi : onglet « Actions », dernier passage
+« Windows », puis en bas de page :
+
+- `kaiwa-anime-windows` : l'installateur ;
+- `kaiwa-anime-windows-portable` : à décompresser puis lancer avec « Kaiwa Anime.exe », en gardant `jmdict.sqlite` à
+  côté. WebView2 doit être présent (Windows 11, ou Windows 10 à jour). Réglages et session restent dans le profil
+  Windows de l'ordinateur, pas à côté du programme. L'installateur n'est pas signé : Windows SmartScreen
 demande « Informations complémentaires » puis « Exécuter quand même ». Vidéos et sous-titres sont à copier sur ce PC ;
 la connexion à Kaiwa y est à refaire, et les reprises, mots marqués et envois en attente restent propres à chaque
 ordinateur.

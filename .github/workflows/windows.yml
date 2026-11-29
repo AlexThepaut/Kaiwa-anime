@@ -58,6 +58,32 @@ jobs:
 
       - run: npx tauri build --bundles nsis
 
+      # Version portable : le programme et son dictionnaire côte à côte, sans installation.
+      - name: Version portable
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force portable | Out-Null
+          Copy-Item src-tauri/target/release/kaiwa-anime.exe "portable/Kaiwa Anime.exe"
+          Copy-Item src-tauri/ressources/jmdict.sqlite portable/jmdict.sqlite
+
+      # Lancée hors du dépôt : sans son dictionnaire, l'app s'arrêterait au démarrage.
+      - name: Essai de lancement
+        shell: pwsh
+        run: |
+          $essai = Join-Path $env:RUNNER_TEMP essai
+          Copy-Item -Recurse portable $essai
+          $app = Start-Process -FilePath (Join-Path $essai "Kaiwa Anime.exe") -WorkingDirectory $essai -PassThru
+          Start-Sleep -Seconds 20
+          if ($app.HasExited) { throw "L'application s'est arrêtée au démarrage (code $($app.ExitCode))." }
+          Stop-Process -Id $app.Id -Force
+          Write-Host "L'application tient 20 secondes."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaiwa-anime-windows-portable
+          path: portable/
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: kaiwa-anime-windows
