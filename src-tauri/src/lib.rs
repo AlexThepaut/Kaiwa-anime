@@ -107,8 +107,8 @@ fn vignette_video(chemin: PathBuf, instant: Option<f64>, largeur: u32) -> Result
 
 /// Ce que la fenêtre de cette machine sait décoder.
 #[tauri::command]
-fn declarer_hevc(lisible: bool) {
-    medias::declarer_hevc(lisible);
+fn declarer_codecs(hevc: bool, av1: bool) {
+    medias::declarer_codecs(hevc, av1);
 }
 
 /// Parmi ces vidéos, celles qu'il faudra convertir avant de les regarder.
@@ -550,7 +550,7 @@ pub fn run() {
             parts,
             marquer,
             vignette_video,
-            declarer_hevc,
+            declarer_codecs,
             diagnostiquer,
             a_convertir,
             preparer,

@@ -13,8 +13,12 @@ pub const ANNULE: &str = "Annulé.";
 /// La fenêtre sait-elle décoder le HEVC ? Oui sur macOS ; ailleurs, elle le dit au démarrage.
 static HEVC: AtomicBool = AtomicBool::new(cfg!(target_os = "macos"));
 
-pub fn declarer_hevc(lisible: bool) {
-    HEVC.store(lisible, Ordering::SeqCst);
+/// L'AV1 dépend lui aussi de la machine : rien n'est supposé avant que la fenêtre le dise.
+static AV1: AtomicBool = AtomicBool::new(false);
+
+pub fn declarer_codecs(hevc: bool, av1: bool) {
+    HEVC.store(hevc, Ordering::SeqCst);
+    AV1.store(av1, Ordering::SeqCst);
 }
 
 /// Chemin d'un outil : à côté du programme ; en développement et en test, dans `src-tauri/binaries/`.
@@ -134,6 +138,7 @@ fn copiable(f: &Flux, hevc: bool) -> bool {
         "h264" => huit_bits,
         // Safari lit le HEVC ; sous Windows cela dépend de la machine.
         "hevc" => hevc,
+        "av1" => AV1.load(Ordering::SeqCst),
         _ => false,
     }
 }
@@ -240,7 +245,7 @@ pub fn a_convertir(video: &Path) -> bool {
 }
 
 fn illisible(sonde: &Sonde, hevc: bool) -> bool {
-    sonde.flux.iter().find(|f| f.genre == "Video").is_some_and(|v| matches!(v.codec.as_str(), "h264" | "hevc") && !copiable(v, hevc))
+    sonde.flux.iter().find(|f| f.genre == "Video").is_some_and(|v| matches!(v.codec.as_str(), "h264" | "hevc" | "av1") && !copiable(v, hevc))
 }
 
 #[derive(Debug)]

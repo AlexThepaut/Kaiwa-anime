@@ -2,7 +2,7 @@
 
 use crate::bibliotheque::{dossiers_de_series, enfants, est_bonus, est_video, nom_de, parties, Partie};
 use crate::medias;
-use crate::sous_titres::{candidats, est_sous_titres, lire, numero_episode};
+use crate::sous_titres::{candidats, est_sous_titres, lire, numero_episode, saison_episode};
 use serde::Serialize;
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -48,20 +48,6 @@ fn tous_les_fichiers(dossier: &Path, profondeur: u8, trouves: &mut Vec<(PathBuf,
 
 fn extension(p: &Path) -> String {
     p.extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default()
-}
-
-/// Saison annoncée par un nom comme « Titre.S02E01.… ».
-fn saison_annoncee(nom: &str) -> Option<u32> {
-    let o = nom.as_bytes();
-    (0..o.len()).find_map(|i| {
-        let chiffres = |debut: usize| o[debut.min(o.len())..].iter().take_while(|c| c.is_ascii_digit()).count();
-        if !matches!(o[i], b'S' | b's') || (i > 0 && o[i - 1].is_ascii_alphanumeric()) {
-            return None;
-        }
-        let s = chiffres(i + 1);
-        let e = i + 1 + s;
-        ((1..=2).contains(&s) && matches!(o.get(e), Some(b'E' | b'e')) && chiffres(e + 1) > 0).then(|| nom[i + 1..e].parse().ok()).flatten()
-    })
 }
 
 /// « 3, 5-7 ».
@@ -165,7 +151,7 @@ impl Examen<'_> {
 
         let numero = partie.nom.chars().filter(char::is_ascii_digit).collect::<String>().parse::<u32>().ok();
         if let Some(saison) = numero {
-            let ailleurs: Vec<PathBuf> = sous_titres.iter().filter(|s| saison_annoncee(&nom_de(s)).is_some_and(|n| n != saison)).cloned().collect();
+            let ailleurs: Vec<PathBuf> = sous_titres.iter().filter(|s| saison_episode(&nom_de(s)).is_some_and(|(n, _)| n != saison)).cloned().collect();
             if !ailleurs.is_empty() {
                 self.noter(Niveau::Probleme, ou, "Sous-titres dont le nom annonce une autre saison.", &ailleurs);
             }
@@ -222,11 +208,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn saisons_annoncees_et_plages() {
-        assert_eq!(saison_annoncee("ホリミヤ.S02E01.page.1.WEBRip.srt"), Some(2));
-        assert_eq!(saison_annoncee("Show s1e03.srt"), Some(1));
-        assert_eq!(saison_annoncee("[AV1ARY] Horimiya - 01.srt"), None);
-        assert_eq!(saison_annoncee("Titres 2E3.srt"), None);
+    fn plages_de_numeros() {
         assert_eq!(plages(&[3, 5, 6, 7, 9]), "3, 5-7, 9");
     }
 
@@ -243,6 +225,7 @@ mod tests {
             ("S/Saison 1/S - NCOP.webm", ""),
             ("S/Saison 1/Subs/S - 01.srt", srt),
             ("S/Saison 1/Subs/S.S02E01.ja.srt", srt),
+            ("S/Saison 1/Subs/bande-annonce.srt", srt),
             ("S/Saison 1/Subs/S - 09.srt", "vide"),
         ] {
             std::fs::create_dir_all(racine.join(f).parent().unwrap()).unwrap();

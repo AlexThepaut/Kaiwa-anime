@@ -31,8 +31,9 @@ async function ajouter(dossier: string) {
 
 initialiser(accueil);
 void suivreTaches();
-// Sous Windows, le décodage HEVC dépend de la machine : sans lui, l'app convertit.
-void invoke('declarer_hevc', { lisible: document.createElement('video').canPlayType('video/mp4; codecs="hvc1.2.4.L93.B0"') !== '' });
+// Le décodage du HEVC et de l'AV1 dépend de la machine : sans lui, l'app réencode au lieu de recopier.
+const lit = (codec: string) => document.createElement('video').canPlayType(`video/mp4; codecs="${codec}"`) !== '';
+void invoke('declarer_codecs', { hevc: lit('hvc1.2.4.L93.B0'), av1: lit('av01.0.08M.10') });
 quandConnaissancesChangent(() => void recolorer());
 $('parametres-accueil').addEventListener('click', () => void ouvrirParametres({
   dossiers: accueil,

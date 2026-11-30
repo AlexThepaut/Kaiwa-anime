@@ -633,7 +633,7 @@ export async function ouvrirVideo(chemin: string) {
   const sansImage = async () => {
     if (dejaRepris === chemin || demandee !== chemin) return;
     dejaRepris = chemin;
-    await invoke('declarer_hevc', { lisible: false });
+    await invoke('declarer_codecs', { hevc: false, av1: false });
     await ouvrirVideo(chemin);
   };
   video.addEventListener('loadedmetadata', () => { if (!video.videoWidth) void sansImage(); }, { once: true });

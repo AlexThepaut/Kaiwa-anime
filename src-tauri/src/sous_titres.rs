@@ -204,26 +204,68 @@ pub fn lire_ass(contenu: &str) -> Vec<Replique> {
     repliques
 }
 
-/// Numéro d'épisode d'un nom de fichier : « - 01 » ou « E01 », hors crochets (résolution, codecs).
+/// Saison et épisode d'un « S02E05 », quel que soit ce qui l'entoure (points, espaces, texte japonais).
+pub fn saison_episode(nom: &str) -> Option<(u32, u32)> {
+    let o = nom.as_bytes();
+    let chiffres = |debut: usize| o[debut.min(o.len())..].iter().take_while(|c| c.is_ascii_digit()).count();
+    (0..o.len()).find_map(|i| {
+        if !matches!(o[i], b'S' | b's') || (i > 0 && o[i - 1].is_ascii_alphanumeric()) {
+            return None;
+        }
+        let s = chiffres(i + 1);
+        let e = i + 1 + s;
+        if !(1..=2).contains(&s) || !matches!(o.get(e), Some(b'E' | b'e')) {
+            return None;
+        }
+        let n = chiffres(e + 1);
+        if !(1..=3).contains(&n) {
+            return None;
+        }
+        Some((nom[i + 1..e].parse().ok()?, nom[e + 1..e + 1 + n].parse().ok()?))
+    })
+}
+
+/// « 05 », « E05 » ou « 05v2 ».
+fn nombre(mot: &str) -> Option<u32> {
+    let mot = mot.strip_prefix('E').unwrap_or(mot);
+    let mot = match mot.split_once(['v', 'V']) {
+        Some((n, version)) if !version.is_empty() && version.chars().all(|c| c.is_ascii_digit()) => n,
+        _ => mot,
+    };
+    ((1..=3).contains(&mot.len()) && mot.chars().all(|c| c.is_ascii_digit())).then(|| mot.parse().ok()).flatten()
+}
+
+/// Numéro d'épisode d'un nom de fichier : « S01E05 », sinon « - 05 » ou « E05 » hors crochets (résolution, codecs),
+/// sinon un crochet qui ne contient que le numéro : « [05] ».
 pub fn numero_episode(nom: &str) -> Option<u32> {
+    if let Some((_, episode)) = saison_episode(nom) {
+        return Some(episode);
+    }
     let mut hors = String::new();
+    let mut crochets = Vec::new();
+    let mut dedans = String::new();
     let mut profondeur = 0;
     for c in nom.chars() {
         match c {
-            '[' | '(' | '{' => profondeur += 1,
-            ']' | ')' | '}' => profondeur -= 1,
+            '[' | '(' | '{' | '【' => {
+                profondeur += 1;
+                dedans.clear();
+            }
+            ']' | ')' | '}' | '】' => {
+                profondeur -= 1;
+                crochets.push(std::mem::take(&mut dedans));
+            }
             _ if profondeur == 0 => hors.push(c),
-            _ => {}
+            _ => dedans.push(c),
         }
     }
     let stem = hors.rsplit_once('.').map_or(hors.as_str(), |(s, _)| s);
-    stem.split(|c: char| c.is_whitespace() || c == '_' || c == '-')
-        .filter_map(|mot| {
-            let m = mot.strip_prefix('E').unwrap_or(mot);
-            let m = m.split('.').next().unwrap_or(m);
-            if (1..=3).contains(&m.len()) && m.chars().all(|c| c.is_ascii_digit()) { m.parse().ok() } else { None }
-        })
-        .last()
+    let dehors = stem
+        .split(|c: char| c.is_whitespace() || c == '_' || c == '-')
+        .filter_map(|mot| nombre(mot.split('.').next().unwrap_or(mot)))
+        .last();
+    // 480 et 720 entre crochets sont des résolutions.
+    dehors.or_else(|| crochets.iter().filter_map(|c| nombre(c.trim())).find(|n| !matches!(n, 480 | 720)))
 }
 
 fn parcourir(dossier: &Path, profondeur: u8, trouves: &mut Vec<PathBuf>) {
@@ -381,5 +423,23 @@ mod tests {
         assert_eq!(numero_episode("[Fixed Timing - Kamigami] Shirokuma Cafe - 12 [1280x720 x264 AAC][JPN].srt"), Some(12));
         assert_eq!(numero_episode("Shirokuma Cafe - E07 [TV].srt"), Some(7));
         assert_eq!(numero_episode("film.mp4"), None);
+        // Noms rencontrés sur de vraies séries.
+        for (nom, attendu) in [
+            ("Skip.and.Loafer.S01E07.1080p.BluRay.10-Bit.FLAC2.0.x265-YURASUKA.mkv", 7),
+            ("スキップとローファー.S01E02.そわそわ.うろうろ.WEBRip.Netflix.ja[cc].srt", 2),
+            ("正反対な君と僕.S01E10.第10話.修学旅行！（前編）.WEBRip.Amazon.ja-jp[sdh].srt", 10),
+            ("ホリミヤ.S02E13.page.13「卒業」.WEBRip.Netflix.ja[cc].srt", 13),
+            ("Horimiya S01E03 Retimed.srt", 3),
+            ("[Nekomoe kissaten] Skip to Loafer [05][BDRip].JPSC.ass", 5),
+            ("[KitaujiSub] Kaoru Hana wa Rin to Saku [12][WebRip][HEVC_AAC][CHS, JPN].ass", 12),
+            ("[XKsub] Horimiya [01][HEVC-10bit 1080p AAC][JPN].ass", 1),
+            ("[Haruhana] Kaoru Hana wa Rin to Saku - 10v2 [WebRip][HEVC-10bit 1080p][JPN].ass", 10),
+            ("[Asakura] Seihantai na Kimi to Boku - 01 [BDRip 1920x1080 x265 10bit FLAC] [2D2C4A2A].mkv", 1),
+            ("Skip to Loafer - 03 「フワフワ バチバチ」 (NHKE 1920x1080 x264 AAC).srt", 3),
+        ] {
+            assert_eq!(numero_episode(nom), Some(attendu), "{nom}");
+        }
+        assert_eq!(numero_episode("Film [720].mp4"), None);
+        assert_eq!(saison_episode("Titres 2E3.srt"), None);
     }
 }
