@@ -54,18 +54,22 @@ npm run app
 
 Application installable : `npm run tauri build`.
 
-## Windows
+## Builds Windows et macOS
 
-GitHub Actions construit l'app (`.github/workflows/windows.yml`) à chaque envoi sur `main`, ou à la demande avec « Run workflow » : onglet « Actions », dernier passage
-« Windows », puis en bas de page :
+GitHub Actions construit l'app (`.github/workflows/build.yml`) à chaque envoi sur `main`, ou à la demande avec « Run
+workflow » : onglet « Actions », dernier passage « Build », puis en bas de page :
 
-- `kaiwa-anime-windows` : l'installateur ;
+- `kaiwa-anime-windows` : l'installateur Windows ;
 - `kaiwa-anime-windows-portable` : à décompresser puis lancer avec « Kaiwa Anime.exe », en gardant les autres fichiers à
-  côté. WebView2 doit être présent (Windows 11, ou Windows 10 à jour). Réglages et session restent dans le profil
-  Windows de l'ordinateur, pas à côté du programme. L'installateur n'est pas signé : Windows SmartScreen
-demande « Informations complémentaires » puis « Exécuter quand même ». Vidéos et sous-titres sont à copier sur ce PC ;
-la connexion à Kaiwa y est à refaire, et les reprises, mots marqués et envois en attente restent propres à chaque
-ordinateur.
+  côté ;
+- `kaiwa-anime-mac` : le `.dmg` pour les Mac Apple Silicon.
+
+Aucun n'est signé par un compte développeur. Sous Windows, SmartScreen demande « Informations complémentaires » puis
+« Exécuter quand même » ; WebView2 doit être présent (Windows 11, ou Windows 10 à jour). Sous macOS, autoriser l'app
+après le premier refus dans « Réglages Système → Confidentialité et sécurité » (« Ouvrir quand même »).
+
+Sur un autre ordinateur : copier vidéos et sous-titres, fournir le modèle Whisper et se reconnecter à Kaiwa. Reprises,
+réglages, mots marqués et envois en attente restent propres à chaque ordinateur.
 
 ## Utilisation
 
@@ -101,6 +105,13 @@ reprendre. Les commandes s'effacent pendant la lecture. Les sous-titres (`.srt`,
 
 **Analyse de phrase** : règles locales (`src-tauri/src/grammaire.rs`) : rôle des particules, formes verbales et
 tournures courantes, avec le sens JMdict. Elle ne traduit pas la phrase et n'explique que ce qui est listé.
+
+## Diagnostic des dossiers
+
+« Paramètres » → « Vérifier les dossiers » examine chaque dossier ajouté, sans rien modifier : formats non pris en
+charge, fichiers rangés trop profondément, numéros en double ou manquants, vidéos sans sous-titres, sous-titres non
+rattachés (numéro non reconnu, autre saison, illisibles) et vidéos qui seront converties. « Copier le rapport » en donne
+la version texte complète.
 
 ## MKV et transcription
 

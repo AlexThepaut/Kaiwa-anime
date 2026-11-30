@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { ajouterDossier, dossiers, retirerDossier } from './accueil';
 import { connaissancesChangees, deconnecter, derniereErreur, quandConnaissancesChangent, resume, synchroniser } from './connaissances';
+import { diagnostic } from './diagnostic';
 import { connexion } from './explication';
 import { $, ecrire, el, lire } from './outils';
 import { legende, preferences, regler, type Furigana } from './preferences';
@@ -156,7 +157,7 @@ export async function ouvrirParametres(suites: Suites) {
       ajouterDossier(d);
       majDossiers();
       suites.dossiers();
-    }))),
+    })), diagnostic(dossiers)),
     section('Raccourcis du lecteur', raccourcis),
   );
   if (!abonne) {

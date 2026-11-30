@@ -369,3 +369,12 @@ dd { margin: 0; color: var(--ink-soft); }
 /* ---- Saisons ---- */
 select.saison { align-self: center; border-radius: 999px; padding: 3px 12px; font-size: 14px; }
 .saison-episodes > .titre-serie { margin-top: 26px; }
+
+/* ---- Diagnostic des dossiers ---- */
+.diagnostic, .diagnostic .resultats { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; }
+.diagnostic .dossier-examine { font-weight: 700; margin-top: 4px; }
+.constat { width: 100%; border: 1px solid var(--line); border-left: 4px solid var(--line-strong); border-radius: 10px; padding: 6px 10px; font-size: 13.5px; }
+.constat.probleme { border-left-color: #C8452D; }
+.constat summary { cursor: pointer; }
+.constat summary em { font-style: normal; color: var(--ink-faint); }
+.constat ul { margin: 6px 0 0; padding-left: 18px; color: var(--ink-soft); font-size: 12px; overflow-wrap: anywhere; user-select: text; }

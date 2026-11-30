@@ -1,8 +1,8 @@
-# Construit l'installateur Windows. Le dictionnaire n'est pas dans Git : il est retéléchargé puis vérifié.
-name: Windows
+# Construit l'app pour Windows et macOS. Le dictionnaire n'est pas dans Git : il est retéléchargé puis vérifié.
+name: Build
 
 on:
-  # Les minutes Windows comptent double : seulement main, ou à la demande (onglet « Actions »).
+  # Les minutes Windows et macOS comptent davantage : seulement main, ou à la demande (onglet « Actions »).
   workflow_dispatch:
   push:
     branches: [main]
@@ -17,7 +17,7 @@ env:
   SOMME_FRE: 99712c7346cc3980edb94449a7cd109a04c00c99fff8b544aaa32a03dcea4594
 
 jobs:
-  installateur:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,4 +105,74 @@ jobs:
         with:
           name: kaiwa-anime-windows
           path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+  mac:
+    # Machine Apple Silicon : l'app produite est pour les Mac M1 et suivants.
+    runs-on: macos-latest
+    env:
+      # Signature locale : sans elle, macOS refuse tout net une app venue d'ailleurs.
+      APPLE_SIGNING_IDENTITY: '-'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Rust à jour
+        run: rustup update stable && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-mac-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-mac-
+
+      - name: Dictionnaire JMdict
+        run: |
+          mkdir -p data
+          for langue in eng fre; do
+            if [ "$langue" = eng ]; then somme=$SOMME_ENG; else somme=$SOMME_FRE; fi
+            curl -sSfL -o "data/$langue.tgz" "https://github.com/scriptin/jmdict-simplified/releases/download/$JMDICT/jmdict-$langue-$JMDICT.json.tgz"
+            echo "$somme  data/$langue.tgz" | shasum -a 256 -c -
+            tar -xzf "data/$langue.tgz" -C data
+          done
+          npm run dico
+
+      - run: npm ci
+
+      - uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries/*-apple-darwin
+          key: outils-mac-${{ hashFiles('scripts/outils.mjs') }}
+
+      - run: npm run outils
+
+      - run: npm run build
+
+      - run: npm test
+
+      - run: npx tauri build --bundles app,dmg
+
+      - name: Essai de lancement
+        run: |
+          app="src-tauri/target/release/bundle/macos/Kaiwa Anime.app/Contents/MacOS"
+          "$app/ffmpeg" -hide_banner -version > /dev/null
+          "$app/whisper-cli" --help > /dev/null 2>&1
+          "$app/kaiwa-anime" &
+          programme=$!
+          sleep 20
+          kill -0 $programme || { echo "L'application s'est arrêtée au démarrage."; exit 1; }
+          kill $programme
+          echo "L'application tient 20 secondes."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaiwa-anime-mac
+          path: src-tauri/target/release/bundle/dmg/*.dmg
           if-no-files-found: error

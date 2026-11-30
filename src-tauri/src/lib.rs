@@ -1,6 +1,7 @@
 mod analyse;
 mod bibliotheque;
 mod connaissances;
+mod diagnostic;
 mod dictionnaire;
 mod envois;
 mod grammaire;
@@ -194,6 +195,12 @@ fn chemin_au_lancement() -> Option<(PathBuf, bool)> {
 #[tauri::command(async)]
 fn bibliotheque(dossier: PathBuf) -> Vec<Serie> {
     bibliotheque::lister(&dossier)
+}
+
+/// Ce que l'app comprend (ou non) des dossiers ajoutés.
+#[tauri::command(async)]
+fn diagnostiquer(dossiers: Vec<PathBuf>) -> Vec<diagnostic::Rapport> {
+    dossiers.iter().map(|d| diagnostic::examiner(d)).collect()
 }
 
 #[derive(Serialize)]
@@ -544,6 +551,7 @@ pub fn run() {
             marquer,
             vignette_video,
             declarer_hevc,
+            diagnostiquer,
             a_convertir,
             preparer,
             annuler_taches,

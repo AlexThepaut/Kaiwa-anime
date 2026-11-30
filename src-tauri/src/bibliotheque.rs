@@ -32,7 +32,7 @@ pub fn est_video(p: &Path) -> bool {
     p.extension().is_some_and(|x| VIDEOS.iter().any(|v| x.eq_ignore_ascii_case(v)))
 }
 
-fn enfants(dossier: &Path) -> Vec<PathBuf> {
+pub(crate) fn enfants(dossier: &Path) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dossier)
         .into_iter()
         .flatten()
@@ -56,19 +56,19 @@ fn fichiers(dossier: &Path, profondeur: u8, trouves: &mut Vec<PathBuf>) {
     }
 }
 
-fn nom_de(p: &Path) -> String {
+pub(crate) fn nom_de(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
 }
 
 /// « Saison 1 », « Season 02 », « S3 ».
-fn est_saison(p: &Path) -> bool {
+pub(crate) fn est_saison(p: &Path) -> bool {
     let nom = nom_de(p).to_lowercase();
     let reste = ["saison", "season", "s"].iter().find_map(|prefixe| nom.strip_prefix(prefixe)).map(|r| r.trim_start_matches([' ', '_', '-']));
     p.is_dir() && reste.is_some_and(|r| (1..=2).contains(&r.len()) && r.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// Génériques sans crédits et menus de disque : pas des épisodes, et leurs numéros prêteraient à confusion.
-fn est_bonus(p: &Path) -> bool {
+pub(crate) fn est_bonus(p: &Path) -> bool {
     let nom = nom_de(p);
     let mut dedans = 0;
     let hors: String = nom
@@ -119,48 +119,61 @@ fn episodes(dossier: &Path, profondeur: u8) -> Vec<Episode> {
     tout
 }
 
-fn numero_saison(p: &Path) -> u32 {
+pub(crate) fn numero_saison(p: &Path) -> u32 {
     nom_de(p).chars().filter(char::is_ascii_digit).collect::<String>().parse().unwrap_or(u32::MAX)
 }
 
-/// La série d'un dossier. Des sous-dossiers « Saison N » deviennent ses saisons ; les autres sous-dossiers qui ont des
-/// vidéos (OVA, films…) et les vidéos posées à côté s'y ajoutent.
-fn serie(dossier: &Path) -> Option<Serie> {
+/// Un morceau de série : son nom de saison, son dossier et la profondeur de recherche.
+pub(crate) struct Partie {
+    pub nom: String,
+    pub dossier: PathBuf,
+    pub profondeur: u8,
+    /// Gardée seulement si elle contient une vidéo (sous-dossier qui n'est pas une saison).
+    pub exige_video: bool,
+}
+
+/// Découpe le dossier d'une série. Des sous-dossiers « Saison N » deviennent ses saisons ; les autres sous-dossiers qui
+/// ont des vidéos (OVA, films…) et les vidéos posées à côté s'y ajoutent.
+pub(crate) fn parties(dossier: &Path) -> Vec<Partie> {
+    let partie = |nom: String, p: &Path, profondeur, exige_video| Partie { nom, dossier: p.to_path_buf(), profondeur, exige_video };
     let contenu = enfants(dossier);
-    let a_video = |e: &[Episode]| e.iter().any(|x| x.video.is_some());
-    let mut numerotees: Vec<&PathBuf> = contenu.iter().filter(|p| est_saison(p)).collect();
-    let saisons = if numerotees.is_empty() {
-        vec![Saison { nom: String::new(), episodes: episodes(dossier, 3) }]
-    } else {
-        numerotees.sort_by_key(|p| numero_saison(p));
-        let mut saisons: Vec<Saison> = numerotees.iter().map(|p| Saison { nom: nom_de(p), episodes: episodes(p, 3) }).collect();
-        saisons.extend(
-            contenu
-                .iter()
-                .filter(|p| p.is_dir() && !est_saison(p))
-                .map(|p| Saison { nom: nom_de(p), episodes: episodes(p, 3) })
-                .filter(|s| a_video(&s.episodes)),
-        );
-        let a_cote = episodes(dossier, 0);
-        if a_video(&a_cote) {
-            saisons.push(Saison { nom: "Autres".into(), episodes: a_cote });
-        }
-        saisons
-    };
-    let saisons: Vec<Saison> = saisons.into_iter().filter(|s| !s.episodes.is_empty()).collect();
+    let mut saisons: Vec<&PathBuf> = contenu.iter().filter(|p| est_saison(p)).collect();
+    if saisons.is_empty() {
+        return vec![partie(String::new(), dossier, 3, false)];
+    }
+    saisons.sort_by_key(|p| numero_saison(p));
+    let mut sortie: Vec<Partie> = saisons.iter().map(|p| partie(nom_de(p), p, 3, false)).collect();
+    sortie.extend(contenu.iter().filter(|p| p.is_dir() && !est_saison(p)).map(|p| partie(nom_de(p), p, 3, true)));
+    sortie.push(partie("Autres".into(), dossier, 0, true));
+    sortie
+}
+
+fn serie(dossier: &Path) -> Option<Serie> {
+    let saisons: Vec<Saison> = parties(dossier)
+        .into_iter()
+        .filter_map(|p| {
+            let episodes = episodes(&p.dossier, p.profondeur);
+            let garder = !episodes.is_empty() && (!p.exige_video || episodes.iter().any(|e| e.video.is_some()));
+            garder.then_some(Saison { nom: p.nom, episodes })
+        })
+        .collect();
     (!saisons.is_empty()).then(|| Serie { nom: nom_de(dossier), saisons })
 }
 
-/// Un dossier qui contient directement des vidéos (ou « sous-titres/ ») est une série ;
-/// sinon chacun de ses sous-dossiers en est une.
-pub fn lister(dossier: &Path) -> Vec<Serie> {
+/// Les dossiers de séries d'un dossier ajouté. S'il contient directement des vidéos, des saisons ou « sous-titres/ »,
+/// c'est une série ; sinon chacun de ses sous-dossiers en est une.
+pub(crate) fn dossiers_de_series(dossier: &Path) -> Vec<PathBuf> {
     let directs = enfants(dossier);
     let est_serie = directs.iter().any(|p| est_saison(p) || est_video(p) || est_sous_titres(p) || (p.is_dir() && p.ends_with("sous-titres")));
     if est_serie {
-        serie(dossier).into_iter().collect()
+        vec![dossier.to_path_buf()]
     } else {
-        directs.iter().filter(|p| p.is_dir()).filter_map(|p| serie(p)).collect()
+        directs.into_iter().filter(|p| p.is_dir()).collect()
     }
+}
+
+pub fn lister(dossier: &Path) -> Vec<Serie> {
+    dossiers_de_series(dossier).iter().filter_map(|p| serie(p)).collect()
 }
 
 #[cfg(test)]

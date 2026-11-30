@@ -150,7 +150,8 @@ pub fn arguments_conversion(sonde: &Sonde, entree: &Path, sortie: &Path) -> Vec<
                 ajouter(&["-tag:v", "hvc1"]);
             }
         } else if cfg!(target_os = "macos") {
-            ajouter(&["-c:v", "h264_videotoolbox", "-b:v", "5M", "-pix_fmt", "yuv420p"]);
+            // « allow_sw » : repli logiciel quand la puce d'encodage n'est pas disponible (machine virtuelle).
+            ajouter(&["-c:v", "h264_videotoolbox", "-allow_sw", "1", "-b:v", "5M", "-pix_fmt", "yuv420p"]);
         } else {
             ajouter(&["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"]);
         }
