@@ -206,4 +206,7 @@ décalage réglable. Le choix est retenu par épisode. Crunchyroll incruste ses 
 quelques secondes quand la souris bouge, pour laisser voir les commandes du lecteur). Un clic sur un mot du sous-titre (la vidéo se met en pause) ouvre sa fiche : sens du dictionnaire, ce que Kaiwa en
 sait, « ＋ flashcard » (jamais d'écrasement d'une carte existante, comme dans l'application) et la traduction avec
 explication de la phrase par l'IA (celle déjà en cache s'affiche seule ; sinon elle consomme ton plafond mensuel, sur
-clic). Tests des fonctions pures : `node --test extension/tests`.
+clic). Recalage : si le fichier dérive (coupures pub, version différente), mettre en pause au moment où une réplique
+est prononcée, choisir cette réplique avec ◀ ▶ et cliquer « Elle est dite maintenant » ; refaire vers la fin de
+l'épisode (au moins 2 min d'écart) et le décalage est interpolé entre les points. Les points sont retenus par épisode.
+Tests des fonctions pures : `node --test extension/tests`.

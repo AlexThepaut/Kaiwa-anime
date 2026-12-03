@@ -25,7 +25,7 @@ async function trouverPort() {
 }
 
 async function appel(route, corps) {
-  if (!ROUTES.has(route)) return { erreur: 'Demande inconnue.' };
+  if (!ROUTES.has(route)) return { erreur: `Demande « ${route} » inconnue de cette version de l’extension : recharge-la dans chrome://extensions, puis recharge la page.` };
   const { jeton } = await chrome.storage.local.get('jeton');
   if (!jeton) return { erreur: 'Extension non appairée : ouvre ses options et colle le jeton de l’application.' };
   try {

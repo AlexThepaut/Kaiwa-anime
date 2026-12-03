@@ -145,7 +145,49 @@
     return { jp, lecture, fr, formes: entree.kanji, jour: jour || jourLocal(), phrase, episode, temps };
   }
 
-  const api = { natureFr, savoirTexte, cartable, titreEpisode, contexteDe, jourLocal, sensDe, carteDe, zoneImage, repliquesA, extraireNumero, nettoyerSerie, infosDepuis, ranger, cleEpisode };
+  /* ---- Recalage : des points « à ce moment de la vidéo, les sous-titres sont décalés de tant » ---- */
+  const ECART_MIN = 120;
+
+  /** Décalage (sous-titre − vidéo) à l'instant vidéo `v` : interpolé entre les points, constant avant le premier et après le dernier. */
+  function deltaA(ancres, v) {
+    if (!ancres.length) return 0;
+    if (v <= ancres[0].v) return ancres[0].delta;
+    const dernier = ancres[ancres.length - 1];
+    if (v >= dernier.v) return dernier.delta;
+    let i = 1;
+    while (ancres[i].v < v) i++;
+    const a = ancres[i - 1];
+    const b = ancres[i];
+    return a.delta + ((b.delta - a.delta) * (v - a.v)) / (b.v - a.v);
+  }
+
+  /** Instant du sous-titre à afficher quand la vidéo en est à `v`. `decalage` s'ajoute à tout, pour les retouches manuelles. */
+  const tempsSousTitre = (ancres, decalage, v) => v + deltaA(ancres, v) + decalage;
+
+  /** Ajoute un point en gardant la liste triée ; un point trop proche d'un autre le remplace. */
+  function ajouterAncre(ancres, point) {
+    const reste = ancres.filter((a) => Math.abs(a.v - point.v) >= ECART_MIN);
+    return [...reste, point].sort((x, y) => x.v - y.v);
+  }
+
+  /** Rang de la réplique qui vient de commencer à l'instant `s`, sinon de la première à venir. */
+  function indexProche(lignes, s) {
+    let rang = 0;
+    for (let i = 0; i < lignes.length && lignes[i].debut <= s; i++) rang = i;
+    return rang;
+  }
+
+  const formaterTemps = (secondes) => {
+    const t = Math.max(0, Math.round(secondes));
+    const h = Math.floor(t / 3600);
+    const m = Math.floor((t % 3600) / 60);
+    const sec = String(t % 60).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+  };
+
+  const formaterDelta = (d) => `${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1).replace('.', ',')} s`;
+
+  const api = { deltaA, tempsSousTitre, ajouterAncre, indexProche, formaterTemps, formaterDelta, ECART_MIN, natureFr, savoirTexte, cartable, titreEpisode, contexteDe, jourLocal, sensDe, carteDe, zoneImage, repliquesA, extraireNumero, nettoyerSerie, infosDepuis, ranger, cleEpisode };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else racine.KaiwaLogique = api;
 })(typeof self !== 'undefined' ? self : globalThis);

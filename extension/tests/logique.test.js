@@ -111,3 +111,41 @@ test('carte pour Kaiwa', () => {
   assert.equal(L.carteDe({ ...base, entree: { kanji: [], kana: ['ねえ'], fr: [], en: [] }, forme: 'ねえ', suru: false }).lecture, '');
   assert.match(L.jourLocal(), /^\d{4}-\d{2}-\d{2}$/);
 });
+
+test('recalage : interpolation entre les points, constant au-delà', () => {
+  assert.equal(L.deltaA([], 100), 0);
+  assert.equal(L.deltaA([{ v: 100, delta: 2 }], 5), 2);
+  assert.equal(L.deltaA([{ v: 100, delta: 2 }], 900), 2);
+  const deux = [{ v: 100, delta: 1 }, { v: 1300, delta: 3 }];
+  assert.equal(L.deltaA(deux, 50), 1);
+  assert.equal(L.deltaA(deux, 700), 2);
+  assert.equal(L.deltaA(deux, 1300), 3);
+  assert.equal(L.deltaA(deux, 2000), 3);
+  const trois = [...deux, { v: 2500, delta: -1 }];
+  assert.equal(L.deltaA(trois, 1900), 1);
+  // Le décalage manuel s'ajoute à tout.
+  assert.equal(L.tempsSousTitre(deux, 0.5, 700), 700 + 2 + 0.5);
+  assert.equal(L.tempsSousTitre([], -1, 10), 9);
+});
+
+test('recalage : points triés, un point voisin est remplacé', () => {
+  let a = L.ajouterAncre([], { v: 1300, delta: 3 });
+  a = L.ajouterAncre(a, { v: 100, delta: 1 });
+  assert.deepEqual(a.map((x) => x.v), [100, 1300]);
+  a = L.ajouterAncre(a, { v: 150, delta: 1.5 });
+  assert.deepEqual(a, [{ v: 150, delta: 1.5 }, { v: 1300, delta: 3 }]);
+  a = L.ajouterAncre(a, { v: 700, delta: 9 });
+  assert.equal(a.length, 3);
+});
+
+test('réplique proche et formats', () => {
+  const l = [{ debut: 5 }, { debut: 10 }, { debut: 20 }];
+  assert.equal(L.indexProche(l, 0), 0);
+  assert.equal(L.indexProche(l, 10), 1);
+  assert.equal(L.indexProche(l, 99), 2);
+  assert.equal(L.indexProche([], 3), 0);
+  assert.equal(L.formaterTemps(75), '1:15');
+  assert.equal(L.formaterTemps(3725), '1:02:05');
+  assert.equal(L.formaterDelta(-1.84), '−1,8 s');
+  assert.equal(L.formaterDelta(0.04), '+0,0 s');
+});

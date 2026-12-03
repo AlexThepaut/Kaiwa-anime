@@ -96,6 +96,10 @@
   #fichiers button { text-align: left; overflow-wrap: anywhere; font-size: 12px; }
   #fichiers button.actif { border-color: #86BB90; background: #232e20; }
   .rangee { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; } .rangee .b { padding: 3px 8px; }
+  #calage { display: flex; flex-direction: column; gap: 6px; border-top: 1px solid #38342a; padding-top: 8px; }
+  #calage p { margin: 0; font-size: 12px; color: #a9a391; } #ref { flex: 1; font-size: 13px; overflow-wrap: anywhere; }
+  #ancres { margin: 0; padding: 0; list-style: none; font-size: 12px; } #ancres li { display: flex; justify-content: space-between; align-items: center; padding: 2px 0; }
+  #ancres button { padding: 0 6px; }
   #statut { margin: 0; font-size: 12px; color: #a9a391; min-height: 1.4em; } #statut.erreur { color: #FF9E8A; }
 </style>
 <div id="masque"></div>
@@ -114,6 +118,12 @@
     <b id="decalage">0,0 s</b>
     <button class="b" data-pas="0.1" type="button">+0,1</button><button class="b" data-pas="0.5" type="button">+0,5</button>
   </div>
+  <div id="calage">
+    <p>Recalage : mets la vidéo en pause au moment où une réplique est prononcée, choisis-la ici, puis clique. À répéter vers la fin de l’épisode si le décalage change.</p>
+    <div class="rangee"><button class="b" id="prec" type="button" aria-label="Réplique précédente">◀</button><span id="ref" lang="ja"></span><button class="b" id="suiv" type="button" aria-label="Réplique suivante">▶</button></div>
+    <button class="b" id="caler" type="button">Elle est dite maintenant</button>
+    <ul id="ancres"></ul>
+  </div>
   <label class="coche"><span><input id="masque-actif" type="checkbox"> Masquer les sous-titres incrustés du site</span></label>
   <label id="zone-hauteur">Hauteur de la bande noire<input id="masque-hauteur" type="range" min="8" max="40" step="1"></label>
   <p id="statut" role="status"></p>
@@ -130,11 +140,13 @@
   let choix = null;
   let derniere = '';
   let masque = { actif: false, hauteur: 20 };
+  let ancres = [];
+  let rangRef = 0;
   let bougee = false;
 
   const statut = (texte, erreur = false) => { $('statut').textContent = texte; $('statut').className = erreur ? 'erreur' : ''; };
   const formaterDecalage = () => `${decalage >= 0 ? '+' : '−'}${Math.abs(decalage).toFixed(1).replace('.', ',')} s`;
-  const stocker = () => chrome.storage.local.set({ [`ep:${cle}`]: { choix, decalage } }).catch(() => {});
+  const stocker = () => chrome.storage.local.set({ [`ep:${cle}`]: { choix, decalage, ancres } }).catch(() => {});
 
   function placer() {
     const parent = document.fullscreenElement && document.fullscreenElement.tagName !== 'VIDEO' ? document.fullscreenElement : document.documentElement;
@@ -184,7 +196,7 @@
   function afficher() {
     disposer();
     if (!lignes.length) return zoneSous.replaceChildren();
-    const actives = L.repliquesA(lignes, video.currentTime + decalage);
+    const actives = L.repliquesA(lignes, L.tempsSousTitre(ancres, decalage, video.currentTime));
     const signature = actives.map((l) => l.debut).join('|');
     if (signature === derniere) return;
     derniere = signature;
@@ -373,6 +385,8 @@
     statut('Téléchargement et analyse…');
     try {
       lignes = await api('jimaku_charger', { url: fichier.url, nom: fichier.name, seuil: SEUIL_KAIWA });
+      // Un autre fichier n'a pas les mêmes minutages : l'ancien calage ne vaut plus.
+      if (choix?.name !== fichier.name) { ancres = []; majAncres(); }
       derniere = '';
       choix = { url: fichier.url, name: fichier.name };
       stocker();
@@ -425,6 +439,42 @@
     }
   }
 
+  /* ---- Recalage ---- */
+  const sousTitreMaintenant = () => L.tempsSousTitre(ancres, decalage, video.currentTime);
+
+  function majRef() {
+    if (!lignes.length) { $('ref').textContent = 'Charge d’abord des sous-titres.'; return; }
+    rangRef = Math.min(Math.max(rangRef, 0), lignes.length - 1);
+    const l = lignes[rangRef];
+    $('ref').textContent = `${L.formaterTemps(l.debut)} · ${l.texte.replace(/\s+/g, ' ')}`;
+  }
+
+  function majAncres() {
+    $('ancres').replaceChildren(...ancres.map((a) => {
+      const li = document.createElement('li');
+      li.append(`À ${L.formaterTemps(a.v)} : ${L.formaterDelta(a.delta)}`);
+      const retirer = document.createElement('button');
+      retirer.className = 'b';
+      retirer.type = 'button';
+      retirer.textContent = '×';
+      retirer.title = 'Retirer ce point';
+      retirer.addEventListener('click', () => { ancres = ancres.filter((x) => x !== a); derniere = ''; majAncres(); stocker(); });
+      li.append(retirer);
+      return li;
+    }));
+  }
+
+  function caler() {
+    if (!lignes.length) return statut('Charge d’abord des sous-titres.', true);
+    const v = video.currentTime;
+    // Les retouches manuelles sont absorbées dans le point : « delta » dit tout le décalage voulu à cet instant.
+    ancres = L.ajouterAncre(ancres, { v, delta: lignes[rangRef].debut - v - decalage });
+    derniere = '';
+    majAncres();
+    stocker();
+    statut(`Calé : cette réplique commence à ${L.formaterTemps(v)}.`);
+  }
+
   /* ---- Branchements ---- */
   const bouton = $('bouton');
   let masquage = 0;
@@ -434,10 +484,22 @@
     clearTimeout(masquage);
     masquage = setTimeout(() => { bougee = false; if ($('panneau').hidden) bouton.classList.remove('visible'); }, 3000);
   }
-  const basculer = (ouvert) => { $('panneau').hidden = !ouvert; if (ouvert) bouton.classList.add('visible'); else reveler(); };
+  const basculer = (ouvert) => {
+    $('panneau').hidden = !ouvert;
+    if (ouvert) {
+      bouton.classList.add('visible');
+      if (video && lignes.length) rangRef = L.indexProche(lignes, sousTitreMaintenant());
+      majRef();
+      majAncres();
+    } else reveler();
+  };
   bouton.addEventListener('click', () => basculer($('panneau').hidden));
   $('fermer').addEventListener('click', () => basculer(false));
   $('chercher').addEventListener('click', () => void chercher());
+  $('prec').addEventListener('click', () => { rangRef--; majRef(); });
+  $('suiv').addEventListener('click', () => { rangRef++; majRef(); });
+  $('caler').addEventListener('click', caler);
+  document.addEventListener('pause', () => { if (!$('panneau').hidden && video) { rangRef = L.indexProche(lignes, sousTitreMaintenant()); majRef(); } }, true);
   $('entrees').addEventListener('change', (e) => void montrerFichiers(Number(e.target.value)));
   for (const b of ombre.querySelectorAll('[data-pas]')) {
     b.addEventListener('click', () => {
@@ -473,8 +535,9 @@
     const enregistre = (await chrome.storage.local.get(`ep:${cle}`).catch(() => ({})))[`ep:${cle}`];
     if (enregistre) {
       decalage = enregistre.decalage ?? 0;
+      ancres = Array.isArray(enregistre.ancres) ? enregistre.ancres.filter((a) => Number.isFinite(a.v) && Number.isFinite(a.delta)) : [];
       $('decalage').textContent = formaterDecalage();
-      if (enregistre.choix) await charger(enregistre.choix);
+      if (enregistre.choix) { choix = enregistre.choix; await charger(enregistre.choix); }
     } else {
       bouton.classList.add('pret');
     }
