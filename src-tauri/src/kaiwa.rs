@@ -36,6 +36,8 @@ pub struct Kaiwa {
     renouvellement: Mutex<()>,
     /// Un seul passage dans la file d'envoi à la fois.
     pub(crate) envoi: Mutex<()>,
+    /// Un seul écrivain à la fois dans le cache des explications.
+    memoire: Mutex<()>,
 }
 
 pub(crate) fn maintenant() -> u64 {
@@ -132,7 +134,7 @@ impl Kaiwa {
             .timeout_global(Some(Duration::from_secs(90)))
             .build()
             .into();
-        Self { dossier, agent, renouvellement: Mutex::new(()), envoi: Mutex::new(()) }
+        Self { dossier, agent, renouvellement: Mutex::new(()), envoi: Mutex::new(()), memoire: Mutex::new(()) }
     }
 
     pub(crate) fn fichier(&self, nom: &str) -> PathBuf {
@@ -335,24 +337,79 @@ impl Kaiwa {
         lire::<HashMap<String, Value>>(&self.dossier.join("explications.json"))?.remove(cle)
     }
 
-    /// Demande une réponse JSON à la fonction `sample` et la garde sous `cle`.
-    pub fn demander(&self, cle: &str, systeme: &str, message: &str) -> Result<Value, String> {
-        let jeton = self.jeton()?;
-        let corps = json!({ "system": systeme, "prompt": message, "tier": "default", "json": true });
-        let (statut, v) = self.poster("/functions/v1/sample", Some(&jeton), &corps)?;
-        if !(200..=299).contains(&statut) {
-            return Err(message_ia(statut, v["code"].as_str().unwrap_or("")));
-        }
-        let reponse = v["json"].clone();
-        if !reponse["traduction"].is_string() {
-            return Err(message_ia(statut, "invalid_json"));
-        }
+    /// Tout le cache d'un coup, pour savoir ce qui reste à demander.
+    pub fn cache_complet(&self) -> HashMap<String, Value> {
+        lire(&self.dossier.join("explications.json")).unwrap_or_default()
+    }
+
+    /// Garde plusieurs réponses en une seule écriture.
+    pub fn memoriser(&self, entrees: Vec<(String, Value)>) -> Result<(), String> {
+        let _seul = self.memoire.lock().map_err(|e| e.to_string())?;
         let chemin = self.dossier.join("explications.json");
         let mut cache: HashMap<String, Value> = lire(&chemin).unwrap_or_default();
-        cache.insert(cle.to_string(), reponse.clone());
-        ecrire(&chemin, &cache)?;
+        cache.extend(entrees);
+        ecrire(&chemin, &cache)
+    }
+
+    /// Appelle la fonction `sample` et rend le JSON de la réponse, sans rien garder.
+    pub fn appeler(&self, tier: &str, systeme: &str, message: &str) -> Result<Value, String> {
+        let jeton = self.jeton()?;
+        let corps = json!({ "system": systeme, "prompt": message, "tier": tier, "json": true });
+        let (statut, v) = self.poster("/functions/v1/sample", Some(&jeton), &corps)?;
+        if !(200..=299).contains(&statut) {
+            let code = v["code"].as_str().unwrap_or("");
+            let mut message = message_ia(statut, code);
+            // Réponse illisible : la fin du texte reçu dit si elle a été coupée.
+            if let Some(texte) = v["text"].as_str().filter(|_| code == "invalid_json") {
+                let fin: String = texte.trim_end().chars().rev().take(60).collect::<Vec<_>>().into_iter().rev().collect();
+                message.push_str(&format!(" (fin reçue : « {fin} »)"));
+            }
+            return Err(message);
+        }
+        Ok(v["json"].clone())
+    }
+
+    /// Demande une réponse JSON à la fonction `sample` et la garde sous `cle`.
+    pub fn demander(&self, cle: &str, systeme: &str, message: &str) -> Result<Value, String> {
+        let reponse = self.appeler("default", systeme, message)?;
+        if !reponse["traduction"].is_string() {
+            return Err(message_ia(200, "invalid_json"));
+        }
+        self.memoriser(vec![(cle.to_string(), reponse.clone())])?;
         Ok(reponse)
     }
+
+    /// Dépense du mois en dollars, d'après la consommation que la fonction IA enregistre pour ce compte.
+    pub fn depense_du_mois(&self) -> Result<f64, String> {
+        let lignes = self.lignes(&format!("llm_usage?select=usd&at=gte.{}", debut_du_mois()))?;
+        Ok(lignes.iter().filter_map(|l| nombre(&l["usd"])).sum())
+    }
+
+    /// Plafond mensuel d'IA du compte, en dollars.
+    pub fn plafond_ia(&self) -> Result<f64, String> {
+        let lignes = self.lignes("members?select=llm_monthly_cap_usd")?;
+        lignes.first().and_then(|l| nombre(&l["llm_monthly_cap_usd"])).ok_or_else(|| "Plafond introuvable.".into())
+    }
+}
+
+/// PostgREST rend les montants soit en nombre, soit en texte.
+fn nombre(v: &Value) -> Option<f64> {
+    v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+}
+
+/// Début du mois courant, en UTC (comme le plafond côté serveur), au format ISO.
+fn debut_du_mois() -> String {
+    let jours = (maintenant() / 86_400) as i64;
+    // Jours depuis 1970 -> année et mois (calendrier grégorien).
+    let z = jours + 719_468;
+    let ere = z.div_euclid(146_097);
+    let jde = z.rem_euclid(146_097);
+    let annee_ere = (jde - jde / 1460 + jde / 36_524 - jde / 146_096) / 365;
+    let jour_annee = jde - (365 * annee_ere + annee_ere / 4 - annee_ere / 100);
+    let mp = (5 * jour_annee + 2) / 153;
+    let mois = if mp < 10 { mp + 3 } else { mp - 9 };
+    let annee = annee_ere + ere * 400 + i64::from(mois <= 2);
+    format!("{annee:04}-{mois:02}-01T00:00:00Z")
 }
 
 pub const SYSTEME: &str = "Tu aides un francophone qui apprend le japonais (niveau N5 vers N4, manuel Genki I) à comprendre une réplique d'anime. \
@@ -503,6 +560,13 @@ pub(crate) mod tests {
         k.deconnecter();
         assert!(k.instantane().is_none());
         std::fs::remove_dir_all(&k.dossier).unwrap();
+    }
+
+    #[test]
+    fn debut_de_mois_et_montants() {
+        let d = debut_du_mois();
+        assert!(d.len() == 20 && d.ends_with("-01T00:00:00Z") && d.starts_with("20"), "{d}");
+        assert_eq!((nombre(&json!(0.012)), nombre(&json!("0.250000")), nombre(&json!(null))), (Some(0.012), Some(0.25), None));
     }
 
     #[test]

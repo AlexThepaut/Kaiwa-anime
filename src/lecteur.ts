@@ -9,6 +9,7 @@ import { quandDemandeIA } from './explication';
 import { afficherPhrase } from './phrase';
 import { afficherMot, legende, preferences, regler as preferer, type Furigana } from './preferences';
 import { aLInstant, derniereCommencee, heure, laPlusProche, precedente, suivante } from './repliques';
+import { proposerExplications } from './ia';
 import { attendre, avancement, preparer, quandTacheFinie, quandTachesChangent } from './taches';
 import type { Candidat, Contexte, Ligne, Mot, Ouverture } from './types';
 
@@ -724,6 +725,9 @@ export function initialiser(retour: () => void) {
   }
   document.addEventListener('pointerdown', (e) => {
     if (!(e.target as Element).closest('.disposition')) fermerMenu();
+  });
+  $('expliquer-tout').addEventListener('click', () => {
+    if (cheminVideo) void proposerExplications(cheminVideo, choix.value || null);
   });
   $('transcrire').addEventListener('click', () => {
     if (!cheminVideo) return;

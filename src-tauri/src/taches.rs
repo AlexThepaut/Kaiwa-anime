@@ -1,7 +1,8 @@
 //! File de préparation des épisodes : conversion des MKV et transcription, une vidéo à la fois.
 
 use crate::medias::{self, ANNULE};
-use crate::sous_titres::{candidats, lire_srt};
+use crate::traduction;
+use crate::sous_titres::{candidats, lire, lire_srt};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -19,11 +20,34 @@ pub enum Transcrire {
     Toujours,
 }
 
+/// Explication IA de toutes les répliques.
+#[derive(Debug, Clone, Deserialize)]
+pub struct DemandeIa {
+    /// « quick » (rapide) ou « default » (précis).
+    pub tier: String,
+    /// Essai sur les premières répliques seulement.
+    pub limite: Option<usize>,
+    /// Sous-titres choisis dans le lecteur ; sinon les mieux placés.
+    pub sous_titres: Option<PathBuf>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Demande {
     pub video: PathBuf,
     #[serde(default)]
     pub transcrire: Transcrire,
+    #[serde(default)]
+    pub ia: Option<DemandeIa>,
+}
+
+/// Ce que l'explication IA a fait, et ce qu'elle a coûté.
+#[derive(Debug, Clone, Serialize)]
+pub struct ResumeIa {
+    tier: String,
+    faites: usize,
+    /// Dépense mesurée sur le compte pendant la tâche, en dollars (`None` si illisible).
+    cout: Option<f64>,
+    interrompu: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -45,6 +69,7 @@ struct Fin {
     video: PathBuf,
     erreur: Option<String>,
     annulee: bool,
+    ia: Option<ResumeIa>,
 }
 
 #[derive(Default)]
@@ -65,6 +90,7 @@ fn inserer(attente: &mut VecDeque<Demande>, mut demande: Demande, devant: bool) 
     if let Some(i) = attente.iter().position(|d| d.video == demande.video) {
         if let Some(ancienne) = attente.remove(i) {
             demande.transcrire = demande.transcrire.max(ancienne.transcrire);
+            demande.ia = demande.ia.take().or(ancienne.ia);
         }
     }
     if devant {
@@ -72,6 +98,13 @@ fn inserer(attente: &mut VecDeque<Demande>, mut demande: Demande, devant: bool) 
     } else {
         attente.push_back(demande);
     }
+}
+
+/// Sous-titres à expliquer faute de choix : ceux extraits du MKV, sinon les mieux placés près de la vidéo.
+pub fn sous_titres_par_defaut(video: &Path, cache: &Path) -> Option<PathBuf> {
+    let mut propositions: Vec<PathBuf> = medias::deja_preparee(video, cache).map(|p| p.sous_titres).unwrap_or_default();
+    propositions.extend(candidats(video));
+    propositions.into_iter().find(|p| lire(p).is_ok_and(|r| !r.is_empty()))
 }
 
 /// Fichier des sous-titres générés, à côté de la vidéo.
@@ -90,7 +123,7 @@ impl Taches {
             let mut etat = self.etat.lock().unwrap_or_else(|e| e.into_inner());
             for d in demandes {
                 // Déjà en cours : rien à ajouter, sauf si l'on demande en plus de transcrire.
-                if etat.en_cours.as_ref().is_some_and(|c| c.video == d.video) && d.transcrire == Transcrire::Non {
+                if etat.en_cours.as_ref().is_some_and(|c| c.video == d.video) && d.transcrire == Transcrire::Non && d.ia.is_none() {
                     continue;
                 }
                 inserer(&mut etat.attente, d, devant);
@@ -127,7 +160,7 @@ impl Taches {
         }
     }
 
-    fn traiter(&self, app: &AppHandle, demande: &Demande) -> Result<(), String> {
+    fn traiter(&self, app: &AppHandle, demande: &Demande) -> Result<Option<ResumeIa>, String> {
         let video = &demande.video;
         let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("videos");
         std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
@@ -136,22 +169,34 @@ impl Taches {
             self.avancer(app, video, "conversion", 0.0);
             sortis = medias::preparer(video, &cache, &self.annule, &mut |f| self.avancer(app, video, "conversion", f))?.sous_titres;
         }
-        let existe = || sortis.iter().chain(&candidats(video)).any(|p| crate::sous_titres::lire(p).is_ok_and(|r| !r.is_empty()));
-        if demande.transcrire == Transcrire::Non || (demande.transcrire == Transcrire::SiAbsent && existe()) {
-            return Ok(());
+        let existe = || sortis.iter().chain(&candidats(video)).any(|p| lire(p).is_ok_and(|r| !r.is_empty()));
+        if demande.transcrire == Transcrire::Toujours || (demande.transcrire == Transcrire::SiAbsent && !existe()) {
+            let modele = crate::modele(app).ok_or("Modèle de transcription introuvable : choisis-le dans les Paramètres.")?;
+            let travail = cache.join("transcription");
+            let srt = medias::transcrire(video, &modele, &travail, &self.annule, &mut |etape, f| self.avancer(app, video, etape, f))?;
+            if lire_srt(&srt).is_empty() {
+                return Err("La transcription ne contient aucune réplique.".into());
+            }
+            let sortie = sous_titres_generes(video).ok_or("Emplacement des sous-titres introuvable.")?;
+            let ecrire = || -> std::io::Result<()> {
+                std::fs::create_dir_all(sortie.parent().unwrap_or(Path::new(".")))?;
+                std::fs::write(&sortie, srt)
+            };
+            ecrire().map_err(|e| format!("Impossible d'écrire {} : {e}", sortie.display()))?;
         }
-        let modele = crate::modele(app).ok_or("Modèle de transcription introuvable : choisis-le dans les Paramètres.")?;
-        let travail = cache.join("transcription");
-        let srt = medias::transcrire(video, &modele, &travail, &self.annule, &mut |etape, f| self.avancer(app, video, etape, f))?;
-        if lire_srt(&srt).is_empty() {
-            return Err("La transcription ne contient aucune réplique.".into());
-        }
-        let sortie = sous_titres_generes(video).ok_or("Emplacement des sous-titres introuvable.")?;
-        let ecrire = || -> std::io::Result<()> {
-            std::fs::create_dir_all(sortie.parent().unwrap_or(Path::new(".")))?;
-            std::fs::write(&sortie, srt)
-        };
-        ecrire().map_err(|e| format!("Impossible d'écrire {} : {e}", sortie.display()))
+        let Some(ia) = &demande.ia else { return Ok(None) };
+        let choisis = ia.sous_titres.clone().filter(|p| p.is_file());
+        let sous_titres = choisis.or_else(|| sous_titres_par_defaut(video, &cache)).ok_or("Aucun sous-titre à expliquer pour cet épisode.")?;
+        let textes: Vec<String> = lire(&sous_titres)?.into_iter().map(|r| r.texte).collect();
+        let kaiwa = app.state::<crate::kaiwa::Kaiwa>();
+        let avant = kaiwa.depense_du_mois().ok();
+        self.avancer(app, video, "traduction", 0.0);
+        let serie = traduction::titre_affiche(video);
+        let bilan = traduction::traduire(&kaiwa, &ia.tier, &serie, &textes, ia.limite, traduction::TAILLE, &self.annule, &mut |f| {
+            self.avancer(app, video, "traduction", f);
+        })?;
+        let cout = avant.zip(kaiwa.depense_du_mois().ok()).map(|(a, b)| (b - a).max(0.0));
+        Ok(Some(ResumeIa { tier: ia.tier.clone(), faites: bilan.faites, cout, interrompu: bilan.interrompu }))
     }
 
     /// Boucle de travail, dans son propre fil.
@@ -170,7 +215,11 @@ impl Taches {
             let resultat = self.traiter(app, &demande);
             self.etat.lock().unwrap_or_else(|e| e.into_inner()).en_cours = None;
             let annulee = resultat.as_ref().is_err_and(|e| e == ANNULE);
-            let fin = Fin { video: demande.video, erreur: resultat.err().filter(|e| e != ANNULE), annulee };
+            let (ia, erreur) = match resultat {
+                Ok(ia) => (ia, None),
+                Err(e) => (None, Some(e).filter(|e| e != ANNULE)),
+            };
+            let fin = Fin { video: demande.video, erreur, annulee, ia };
             let _ = app.emit("tache-finie", fin);
             let _ = app.emit("taches", self.resume());
         }
@@ -182,7 +231,7 @@ mod tests {
     use super::*;
 
     fn demande(video: &str, transcrire: Transcrire) -> Demande {
-        Demande { video: video.into(), transcrire }
+        Demande { video: video.into(), transcrire, ia: None }
     }
 
     #[test]

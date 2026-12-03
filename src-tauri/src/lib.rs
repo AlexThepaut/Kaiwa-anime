@@ -9,6 +9,7 @@ mod kaiwa;
 mod lecons;
 mod medias;
 mod taches;
+mod traduction;
 mod sous_titres;
 
 use analyse::{Analyseur, Mot};
@@ -121,6 +122,48 @@ fn a_convertir(app: AppHandle, videos: Vec<PathBuf>) -> Result<Vec<bool>, String
 #[tauri::command]
 fn preparer(app: AppHandle, taches: State<Arc<Taches>>, demandes: Vec<Demande>, devant: bool) {
     taches.ajouter(&app, demandes.into_iter().filter(|d| est_video(&d.video)).collect(), devant);
+}
+
+#[derive(Serialize)]
+struct ApercuIa {
+    sous_titres: Option<PathBuf>,
+    total: usize,
+    deja: usize,
+    a_faire: usize,
+    /// Dépense du mois et plafond, en dollars ; absents si Kaiwa n'est pas joignable.
+    depense: Option<f64>,
+    plafond: Option<f64>,
+}
+
+/// Sous-titres qu'on peut expliquer pour cette vidéo, du plus probable au moins probable.
+#[tauri::command(async)]
+fn ia_sous_titres(app: AppHandle, video: PathBuf) -> Result<Vec<Candidat>, String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("videos");
+    let integres = medias::deja_preparee(&video, &cache).map(|p| p.sous_titres).unwrap_or_default();
+    let candidat = |p: PathBuf, dossier: Option<&str>| {
+        let parent = p.parent().and_then(|d| d.file_name()).map(|d| d.to_string_lossy().to_string()).unwrap_or_default();
+        let fichier = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        Candidat { dossier: dossier.map_or(parent, str::to_string), fichier, chemin: p }
+    };
+    Ok(integres.into_iter().map(|p| candidat(p, Some("intégrés au MKV"))).chain(sous_titres::candidats(&video).into_iter().map(|p| candidat(p, None))).collect())
+}
+
+/// Ce que l'explication de tout l'épisode demanderait, avant de la lancer.
+#[tauri::command(async)]
+fn ia_apercu(app: AppHandle, kaiwa: State<Kaiwa>, video: PathBuf, sous_titres: Option<PathBuf>) -> Result<ApercuIa, String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("videos");
+    let choisi = sous_titres.filter(|p| p.is_file()).or_else(|| taches::sous_titres_par_defaut(&video, &cache));
+    let Some(chemin) = choisi else { return Ok(ApercuIa { sous_titres: None, total: 0, deja: 0, a_faire: 0, depense: None, plafond: None }) };
+    let textes: Vec<String> = sous_titres::lire(&chemin)?.into_iter().map(|r| r.texte).collect();
+    let a_faire = traduction::a_demander(&kaiwa.cache_complet(), &traduction::titre_affiche(&video), &textes).len();
+    Ok(ApercuIa {
+        sous_titres: Some(chemin),
+        total: textes.len(),
+        deja: textes.len() - a_faire,
+        a_faire,
+        depense: kaiwa.depense_du_mois().ok(),
+        plafond: kaiwa.plafond_ia().ok(),
+    })
 }
 
 #[tauri::command]
@@ -555,6 +598,8 @@ pub fn run() {
             a_convertir,
             preparer,
             annuler_taches,
+            ia_apercu,
+            ia_sous_titres,
             etat_taches,
             modele_etat,
             choisir_modele

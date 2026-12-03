@@ -131,6 +131,16 @@ ffmpeg et whisper.cpp sont **embarqués** dans l'app (rien à installer) ; tout 
 
 ffmpeg vient des binaires `eugeneware/ffmpeg-static` (licence GPL) : à revoir avant toute distribution.
 
+## Expliquer tout l'épisode
+
+« Expliquer (IA) » sur la page d'une série, ou « Expliquer tout l'épisode (IA) » dans les réglages du lecteur, demande à
+l'IA de Kaiwa (fonction `sample`) d'expliquer **toutes les répliques** par petits lots. Les réponses vont dans le
+cache de l'onglet Analyse, qui les affiche ensuite sans rien redemander ; les répliques déjà expliquées ne sont jamais
+redemandées. **Cela consomme ton plafond mensuel d'IA** : la fenêtre de confirmation montre la dépense du mois et le
+plafond, demande **quels sous-titres expliquer** (par défaut ceux choisis dans le lecteur, repérés par ★ ; les réponses ne servent que pour un texte identique), propose un niveau « Rapide » ou « Précis », et un **essai sur 10 répliques** qui mesure le coût réel (relevé
+dans la consommation que Kaiwa enregistre) avant de tout lancer. Une réponse n'existe en cache que pour les répliques
+isolées : celles qui se recouvrent dans le temps sont réexpliquées à l'ouverture.
+
 ## Grammaire des leçons
 
 Quand une réplique emploie un point de grammaire d'une leçon commencée, une pastille discrète le nomme au-dessus du

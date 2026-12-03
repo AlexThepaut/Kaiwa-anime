@@ -5,6 +5,7 @@ import { $, ecrire, el, lire, lireReprise, nomDe } from './outils';
 import { heure } from './repliques';
 import type { Episode, Part, Serie } from './types';
 import { aConvertir, avancement, preparer, quandTacheFinie, quandTachesChangent, type Demande } from './taches';
+import { proposerExplications } from './ia';
 import { vignette } from './vignettes';
 
 export const dossiers = () => lire<string[]>('dossiers', []);
@@ -212,7 +213,12 @@ function ligne(f: Fiche, ouvrir: Ouvrir) {
   else {
     vignette(cadre, video);
     if (aPreparer(f)) li.append(bouton('Préparer', 'vocabulaire-ligne', () => void preparer([demandeDe(f)])));
-    if (f.aSousTitres) li.append(vocabulaire(f, ouvrir, 'vocabulaire-ligne'));
+    if (f.aSousTitres) {
+      li.append(vocabulaire(f, ouvrir, 'vocabulaire-ligne'));
+      const ia = bouton('Expliquer (IA)', 'vocabulaire-ligne', () => void proposerExplications(video, lireReprise(video).sousTitres || null));
+      ia.title = 'Demander à l’IA d’expliquer toutes les répliques de l’épisode (consomme ton plafond mensuel)';
+      li.append(ia);
+    }
   }
   return li;
 }

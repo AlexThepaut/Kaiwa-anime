@@ -378,3 +378,11 @@ select.saison { align-self: center; border-radius: 999px; padding: 3px 12px; fon
 .constat summary { cursor: pointer; }
 .constat summary em { font-style: normal; color: var(--ink-faint); }
 .constat ul { margin: 6px 0 0; padding-left: 18px; color: var(--ink-soft); font-size: 12px; overflow-wrap: anywhere; user-select: text; }
+
+/* ---- Explication IA de tout l'épisode ---- */
+#dialogue-ia { display: flex; flex-direction: column; gap: 10px; }
+#dialogue-ia p { margin: 0; }
+#dialogue-ia .tiers { border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; display: flex; flex-direction: column; gap: 6px; }
+#dialogue-ia .source select { max-width: 100%; margin-top: 4px; display: block; }
+#dialogue-ia .estimation { font-weight: 700; }
+#dialogue-ia .rangee { justify-content: flex-end; }

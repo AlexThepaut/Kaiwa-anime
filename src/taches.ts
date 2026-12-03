@@ -1,15 +1,23 @@
 /* Préparation des épisodes (conversion des MKV, transcription) : suivi et bandeau discret. */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { $, el, nomDe } from './outils';
+import { $, ecrire, el, nomDe } from './outils';
 
 export type Transcrire = 'non' | 'si-absent' | 'toujours';
-export interface Demande { video: string; transcrire: Transcrire }
+export interface DemandeIa { tier: string; limite: number | null; sous_titres: string | null }
+export interface Demande { video: string; transcrire: Transcrire; ia?: DemandeIa }
 interface Taches { en_cours: { video: string; etape: string; fraction: number } | null; attente: string[] }
-export interface Fin { video: string; erreur: string | null; annulee: boolean }
+export interface Fin {
+  video: string;
+  erreur: string | null;
+  annulee: boolean;
+  ia: { tier: string; faites: number; cout: number | null; interrompu: string | null } | null;
+}
 
 let etat: Taches = { en_cours: null, attente: [] };
 let echec = '';
+/** Message sans gravité : résultat d'une explication IA. */
+let info = '';
 const changements: (() => void)[] = [];
 const fins: ((f: Fin) => void)[] = [];
 
@@ -20,10 +28,11 @@ export const aConvertir = (video: string) => /\.mkv$/i.test(video);
 
 export const preparer = (demandes: Demande[], devant = false) => {
   echec = '';
+  info = '';
   return invoke<void>('preparer', { demandes, devant });
 };
 
-const ETAPES: Record<string, string> = { attente: 'Préparation', conversion: 'Conversion', son: 'Extraction du son', transcription: 'Transcription' };
+const ETAPES: Record<string, string> = { attente: 'Préparation', conversion: 'Conversion', son: 'Extraction du son', transcription: 'Transcription', traduction: 'Explication IA' };
 
 /** « Conversion 45 % » ou « En attente », vide si rien n'est prévu pour cette vidéo. */
 export function avancement(video: string) {
@@ -54,10 +63,10 @@ function bouton(texte: string, action: () => void) {
 function dessiner() {
   const bandeau = $('taches');
   const c = etat.en_cours;
-  bandeau.hidden = !c && !echec;
+  bandeau.hidden = !c && !echec && !info;
   if (bandeau.hidden) return;
   if (!c) {
-    bandeau.replaceChildren(el('span', echec, 'erreur'), bouton('Fermer', () => { echec = ''; dessiner(); }));
+    bandeau.replaceChildren(el('span', echec || info, echec ? 'erreur' : ''), bouton('Fermer', () => { echec = ''; info = ''; dessiner(); }));
     return;
   }
   const texte = el('span', `${avancement(c.video)} · ${titre(c.video)}${etat.attente.length ? ` (${etat.attente.length} en attente)` : ''}`);
@@ -79,6 +88,13 @@ export async function suivreTaches() {
   await listen<Taches>('taches', (e) => recevoir(e.payload));
   await listen<Fin>('tache-finie', (e) => {
     if (e.payload.erreur) echec = `${titre(e.payload.video)} : ${e.payload.erreur}`;
+    const ia = e.payload.ia;
+    if (ia) {
+      // Le coût mesuré sert d'estimation la prochaine fois.
+      if (ia.cout !== null && ia.faites > 0) ecrire(`ia-cout-ligne:${ia.tier}`, ia.cout / ia.faites);
+      const cout = ia.cout === null ? '' : `, ${ia.cout.toFixed(ia.cout < 0.1 ? 3 : 2).replace('.', ',')} $`;
+      info = `${titre(e.payload.video)} : ${ia.faites} répliques expliquées${cout}${ia.interrompu ? ` — interrompu : ${ia.interrompu}` : ''}.`;
+    }
     dessiner();
     [...fins].forEach((f) => f(e.payload));
   });

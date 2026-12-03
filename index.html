@@ -94,6 +94,7 @@
           </label>
           <button id="ouvrir-st" type="button">Choisir un autre fichier</button>
         <button id="transcrire" type="button">Générer des sous-titres (Whisper)</button>
+        <button id="expliquer-tout" type="button">Expliquer tout l’épisode (IA)</button>
           <label>Taille du texte
             <input id="taille" type="range" min="0.7" max="1.6" step="0.1" value="1">
           </label>
@@ -121,6 +122,7 @@
   </section>
   <div id="taches" role="status" hidden></div>
   <dialog id="parametres" aria-label="Paramètres"></dialog>
+  <dialog id="dialogue-ia" aria-label="Expliquer tout l’épisode avec l’IA"></dialog>
   <dialog id="bilan" aria-label="Vocabulaire de l’épisode"></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>
