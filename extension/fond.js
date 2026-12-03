@@ -3,7 +3,7 @@
 
 const PORTS = Array.from({ length: 10 }, (_, i) => 47653 + i);
 /** Les seules routes que les pages de l'extension peuvent demander. */
-const ROUTES = new Set(['etat', 'jimaku_chercher', 'jimaku_fichiers', 'jimaku_charger']);
+const ROUTES = new Set(['etat', 'chercher', 'expliquer', 'ajouter_carte', 'jimaku_chercher', 'jimaku_fichiers', 'jimaku_charger']);
 let port = null;
 
 async function repond(p) {

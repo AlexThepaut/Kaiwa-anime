@@ -96,7 +96,56 @@
     return { left, top, width, height, right: left + width, bottom: top + height };
   }
 
-  const api = { zoneImage, repliquesA, extraireNumero, nettoyerSerie, infosDepuis, ranger, cleEpisode };
+  const NATURES = {
+    名詞: 'nom', 動詞: 'verbe', 形容詞: 'adjectif en い', 副詞: 'adverbe', 助詞: 'particule', 助動詞: 'auxiliaire',
+    感動詞: 'interjection', 連体詞: 'déterminant', 接続詞: 'conjonction', 接頭詞: 'préfixe', 表現: 'expression',
+  };
+  const natureFr = (nature) => NATURES[nature] || nature;
+
+  /** Ce que Kaiwa sait de ce mot, en une phrase. */
+  function savoirTexte(mot) {
+    if (mot.marque) return mot.marque === 'connu' ? 'Marqué comme connu dans l’application' : 'Ignoré dans l’application';
+    if (mot.etat === 'connu') return `Carte connue (boîte ${mot.boite})`;
+    if (mot.etat === 'encours') return `Carte en cours (boîte ${mot.boite})`;
+    if (mot.etat === 'vu') return 'Vu en leçon, sans carte';
+    return mot.etat === 'inconnu' ? 'Pas dans tes cartes ni tes leçons' : '';
+  }
+
+  /** Les particules et auxiliaires ne s'apprennent pas en cartes. */
+  const cartable = (mot) => !['助詞', '助動詞'].includes(mot.nature);
+
+  const titreEpisode = (serie, episode) => (episode ? `${serie} - ${String(episode).padStart(2, '0')}` : serie);
+
+  /** Contexte envoyé à l'IA : la ou les répliques à l'écran et deux de chaque côté, comme dans l'application. */
+  function contexteDe(lignes, actives, serie, episode) {
+    const premier = lignes.indexOf(actives[0]);
+    const dernier = lignes.indexOf(actives[actives.length - 1]);
+    const textes = (l) => l.map((x) => x.texte);
+    return {
+      serie: titreEpisode(serie, episode),
+      avant: textes(lignes.slice(Math.max(0, premier - 2), premier)),
+      phrase: textes(actives).join('\n'),
+      apres: textes(lignes.slice(dernier + 1, dernier + 3)),
+    };
+  }
+
+  const jourLocal = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+  /** Sens à montrer pour une entrée du dictionnaire : français, sinon anglais (signalé). */
+  function sensDe(entree) {
+    const fr = entree.fr.length > 0;
+    const liste = fr ? entree.fr : entree.en;
+    return { anglais: !fr, sens: liste.slice(0, 4).map((s) => s.gloss.slice(0, 4).join(', ')) };
+  }
+
+  /** Carte à envoyer à Kaiwa pour une entrée choisie ; le sens vient de l'utilisateur. */
+  function carteDe({ entree, forme, suru, fr, phrase, episode, temps, jour }) {
+    const jp = forme + (suru ? 'する' : '');
+    const lecture = /[一-鿿㐀-䶿々]/.test(jp) ? (entree.kana[0] || '') + (suru ? 'する' : '') : '';
+    return { jp, lecture, fr, formes: entree.kanji, jour: jour || jourLocal(), phrase, episode, temps };
+  }
+
+  const api = { natureFr, savoirTexte, cartable, titreEpisode, contexteDe, jourLocal, sensDe, carteDe, zoneImage, repliquesA, extraireNumero, nettoyerSerie, infosDepuis, ranger, cleEpisode };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else racine.KaiwaLogique = api;
 })(typeof self !== 'undefined' ? self : globalThis);

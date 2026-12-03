@@ -78,3 +78,36 @@ test("zone de l'image : bords noirs de chaque côté, ou au-dessus et au-dessous
 test('titre français de Crunchyroll nettoyé', () => {
   assert.equal(L.nettoyerSerie('Horimiya Ça, ça ne se dit pas - Regardez sur Crunchyroll'), 'Horimiya Ça, ça ne se dit pas');
 });
+
+test('contexte envoyé à l’IA', () => {
+  const l = ['a', 'b', 'c', 'd', 'e', 'f'].map((texte, i) => ({ texte, debut: i, fin: i + 1 }));
+  const c = L.contexteDe(l, [l[2], l[3]], 'Horimiya', 5);
+  assert.deepEqual(c, { serie: 'Horimiya - 05', avant: ['a', 'b'], phrase: 'c\nd', apres: ['e', 'f'] });
+  assert.deepEqual(L.contexteDe(l, [l[0]], 'X', null), { serie: 'X', avant: [], phrase: 'a', apres: ['b', 'c'] });
+  assert.equal(L.contexteDe(l, [l[5]], 'X', 12).apres.length, 0);
+});
+
+test('savoir, nature et sens', () => {
+  assert.equal(L.savoirTexte({ etat: 'connu', boite: 4 }), 'Carte connue (boîte 4)');
+  assert.equal(L.savoirTexte({ etat: 'inconnu' }), 'Pas dans tes cartes ni tes leçons');
+  assert.equal(L.savoirTexte({ etat: 'inconnu', marque: 'ignore' }), 'Ignoré dans l’application');
+  assert.equal(L.savoirTexte({ etat: 'outil' }), '');
+  assert.equal(L.natureFr('動詞'), 'verbe');
+  assert.equal(L.natureFr('autre'), 'autre');
+  assert.equal(L.cartable({ nature: '助詞' }), false);
+  assert.equal(L.cartable({ nature: '名詞' }), true);
+  const fr = { kanji: ['食べる'], kana: ['たべる'], fr: [{ gloss: ['manger', 'se nourrir', 'a', 'b', 'c'] }], en: [{ gloss: ['to eat'] }] };
+  assert.deepEqual(L.sensDe(fr), { anglais: false, sens: ['manger, se nourrir, a, b'] });
+  assert.deepEqual(L.sensDe({ ...fr, fr: [] }), { anglais: true, sens: ['to eat'] });
+});
+
+test('carte pour Kaiwa', () => {
+  const entree = { kanji: ['勉強'], kana: ['べんきょう'], fr: [], en: [] };
+  const base = { entree, fr: 'étude', phrase: 'p', episode: 'Série - 01', temps: 12.5, jour: '2026-12-03' };
+  assert.deepEqual(L.carteDe({ ...base, forme: '勉強', suru: true }), {
+    jp: '勉強する', lecture: 'べんきょうする', fr: 'étude', formes: ['勉強'], jour: '2026-12-03', phrase: 'p', episode: 'Série - 01', temps: 12.5,
+  });
+  // Mot en kana : pas de lecture à part.
+  assert.equal(L.carteDe({ ...base, entree: { kanji: [], kana: ['ねえ'], fr: [], en: [] }, forme: 'ねえ', suru: false }).lecture, '');
+  assert.match(L.jourLocal(), /^\d{4}-\d{2}-\d{2}$/);
+});

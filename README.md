@@ -203,4 +203,7 @@ Extension Chrome), puis sur un épisode Crunchyroll cliquer sur le bouton « 字
 panneau cherche la série sur Jimaku, propose les fichiers de l'épisode et affiche celui qu'on choisit, avec un
 décalage réglable. Le choix est retenu par épisode. Crunchyroll incruste ses sous-titres dans l'image : la case
 « Masquer les sous-titres incrustés du site » pose une bande noire réglable en bas de l'image (elle s'efface
-quelques secondes quand la souris bouge, pour laisser voir les commandes du lecteur). Tests des fonctions pures : `node --test extension/tests`.
+quelques secondes quand la souris bouge, pour laisser voir les commandes du lecteur). Un clic sur un mot du sous-titre (la vidéo se met en pause) ouvre sa fiche : sens du dictionnaire, ce que Kaiwa en
+sait, « ＋ flashcard » (jamais d'écrasement d'une carte existante, comme dans l'application) et la traduction avec
+explication de la phrase par l'IA (celle déjà en cache s'affiche seule ; sinon elle consomme ton plafond mensuel, sur
+clic). Tests des fonctions pures : `node --test extension/tests`.

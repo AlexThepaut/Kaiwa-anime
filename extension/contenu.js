@@ -66,6 +66,19 @@
   #sous .ligne { background: rgb(0 0 0 / .6); color: #fff; padding: 2px 12px; border-radius: 6px; line-height: 1.7; text-shadow: 0 1px 2px #000; }
   #sous .e-encours { color: #FFD479; } #sous .e-vu { color: #9CCBFF; } #sous .e-inconnu { color: #FF9E8A; } #sous .e-outil { color: #A9A595; }
   rt { font-size: .5em; }
+  #sous .mot { pointer-events: auto; cursor: pointer; border-radius: 4px; }
+  #sous .mot:hover, #sous .mot.choisi { background: rgb(255 255 255 / .25); }
+  #fiche { position: fixed; z-index: 3; width: 340px; max-width: 46vw; overflow: auto; pointer-events: auto; background: #1b1d17; color: #efe8d8;
+    border: 1px solid #4a4535; border-radius: 12px; padding: 12px 14px; font-size: 14px; display: flex; flex-direction: column; gap: 8px; }
+  #fiche[hidden] { display: none; }
+  #fiche h3 { margin: 0; font-size: 26px; font-weight: 600; } #fiche .tete { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+  #fiche p { margin: 0; } #fiche .lecture { color: #86BB90; } #fiche .note, #fiche .forme { font-size: 12px; color: #a9a391; }
+  #fiche .erreur { color: #FF9E8A; font-size: 13px; } #fiche article { border-top: 1px solid #38342a; padding-top: 6px; }
+  #fiche h4 { margin: 0 0 2px; font-size: 16px; } #fiche h4 small { font-weight: 400; color: #86BB90; margin-left: 8px; font-size: 13px; }
+  #fiche ol { margin: 2px 0 6px; padding-left: 20px; } #fiche form { display: flex; gap: 6px; } #fiche form input { flex: 1; min-width: 0; }
+  #fiche .traduction { font-size: 15px; color: #fff; } #fiche .points { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+  #fiche .points li { background: #232e20; border-radius: 8px; padding: 6px 10px; } #fiche .points strong { color: #9ED0A8; }
+  #fiche footer { font-size: 11px; color: #77705f; }
   #bouton { position: fixed; top: 14px; right: 14px; z-index: 2; pointer-events: auto; width: 40px; height: 40px; border-radius: 50%; border: 0;
     background: rgb(20 32 15 / .85); color: #86BB90; font-size: 20px; cursor: pointer; opacity: 0; transition: opacity .2s; }
   #bouton.visible, #bouton:focus-visible, #bouton:hover { opacity: 1; }
@@ -88,6 +101,7 @@
 <div id="masque"></div>
 <div id="sous" aria-live="off"></div>
 <button id="bouton" type="button" title="Kaiwa Anime : sous-titres japonais" aria-label="Kaiwa Anime : sous-titres japonais">字</button>
+<div id="fiche" hidden role="dialog" aria-label="Fiche du mot"></div>
 <div id="panneau" hidden>
   <h2>Kaiwa Anime <button class="b" id="fermer" type="button" aria-label="Fermer">×</button></h2>
   <label>Série<input id="serie"></label>
@@ -128,9 +142,9 @@
   }
 
   /* ---- Sous-titres à l'écran ---- */
-  function mot(m) {
+  function mot(m, actives) {
     const span = document.createElement('span');
-    if (m.etat) span.className = `e-${m.etat}`;
+    span.className = [m.etat ? `e-${m.etat}` : '', m.cliquable ? 'mot' : ''].filter(Boolean).join(' ');
     for (const r of m.ruby) {
       if (!r.lecture || r.maitrise) { span.append(r.texte); continue; }
       const ruby = document.createElement('ruby');
@@ -140,6 +154,7 @@
       ruby.append(rt);
       span.append(ruby);
     }
+    if (m.cliquable) span.addEventListener('click', () => void ouvrirFiche(m, actives, span));
     return span;
   }
 
@@ -157,6 +172,9 @@
       display: visible ? 'block' : 'none', left: px(image.left), width: px(image.width),
       bottom: px(Math.max(0, innerHeight - image.bottom)), height: px(image.height * masque.hauteur / 100),
     });
+    Object.assign(zoneFiche.style, {
+      left: px(image.left + 10), top: px(Math.max(8, image.top + 10)), maxHeight: px(Math.max(160, image.height - 20)),
+    });
     const droite = Math.max(8, innerWidth - image.right + 10);
     const haut = Math.max(8, image.top + 10);
     Object.assign(bouton.style, { right: px(droite), top: px(haut) });
@@ -173,9 +191,181 @@
     zoneSous.replaceChildren(...actives.flatMap((l) => l.lignes.map((mots) => {
       const div = document.createElement('div');
       div.className = 'ligne';
-      div.append(...mots.map(mot));
+      div.append(...mots.map((m) => mot(m, actives)));
       return div;
     })));
+  }
+
+  /* ---- Fiche d'un mot ---- */
+  const zoneFiche = $('fiche');
+  let numeroFiche = 0;
+
+  const el = (tag, texte = '', classe = '') => {
+    const e = document.createElement(tag);
+    if (texte) e.textContent = texte;
+    if (classe) e.className = classe;
+    return e;
+  };
+  const boutonDe = (texte, action, classe = 'b') => {
+    const b = el('button', texte, classe);
+    b.type = 'button';
+    b.addEventListener('click', action);
+    return b;
+  };
+
+  function fermerFiche() {
+    numeroFiche++;
+    zoneFiche.hidden = true;
+    for (const c of zoneSous.querySelectorAll('.choisi')) c.classList.remove('choisi');
+  }
+
+  function articleDe(entree) {
+    const a = el('article');
+    const titre = el('h4', entree.kanji[0] ?? entree.kana[0]);
+    titre.lang = 'ja';
+    if (entree.kanji.length) titre.append(el('small', entree.kana.slice(0, 2).join('・')));
+    a.append(titre);
+    const { anglais, sens } = L.sensDe(entree);
+    if (anglais) a.append(el('p', 'En anglais (pas de sens français) :', 'note'));
+    const ol = el('ol');
+    ol.lang = anglais ? 'en' : 'fr';
+    for (const s of sens) ol.append(el('li', s));
+    a.append(ol);
+    return a;
+  }
+
+  /** « ＋ flashcard » : le sens est proposé puis modifiable ; une carte qui existe déjà n'est jamais écrasée (c'est l'app qui y veille). */
+  function ajoutCarte(entree, forme, suru, existe, contexte) {
+    const zone = el('div');
+    const fr = entree.fr[0]?.gloss.slice(0, 3).join(', ') ?? '';
+    const envoyer = async (sens) => {
+      zone.replaceChildren(el('p', 'Envoi à Kaiwa…', 'note'));
+      try {
+        const issue = await api('ajouter_carte', {
+          carte: L.carteDe({ entree, forme, suru, fr: sens, phrase: contexte.phrase, episode: contexte.serie, temps: video.currentTime }),
+        });
+        const jp = issue.jp;
+        const messages = {
+          creee: `Carte « ${jp} » créée dans Kaiwa, à réviser dès aujourd’hui.`,
+          phrase_ajoutee: `Tu as déjà la carte « ${jp} » : la phrase y est ajoutée, ta progression ne change pas.`,
+          deja_presente: `Cette phrase est déjà sur la carte « ${jp} ».`,
+          en_attente: 'Gardé dans l’application, envoi au prochain lancement ou avec « Actualiser ».',
+        };
+        zone.replaceChildren(el('p', messages[issue.statut] ?? 'Carte envoyée.', 'note'));
+        if (issue.erreur) zone.append(el('p', issue.erreur, 'erreur'));
+      } catch (e) {
+        zone.replaceChildren(el('p', e.message, 'erreur'));
+      }
+    };
+    const saisir = () => {
+      const formulaire = el('form');
+      const champ = el('input');
+      champ.type = 'text';
+      champ.value = fr;
+      champ.placeholder = 'Sens en français';
+      champ.required = true;
+      champ.setAttribute('aria-label', 'Sens écrit sur la carte');
+      formulaire.append(champ, el('button', 'Ajouter', 'b p'));
+      formulaire.addEventListener('submit', (e) => { e.preventDefault(); if (champ.value.trim()) void envoyer(champ.value.trim()); });
+      zone.replaceChildren(formulaire);
+      champ.focus();
+    };
+    zone.append(boutonDe(existe ? '＋ Ajouter la phrase à la carte' : '＋ flashcard', () => (existe ? void envoyer(fr || entree.en[0]?.gloss[0] || forme) : saisir())));
+    return zone;
+  }
+
+  /** Traduction et explication de la phrase : celle déjà en cache s'affiche seule, sinon un bouton la demande. */
+  async function zoneIA(contexte, numero) {
+    const zone = el('div');
+    const montrer = (r) => {
+      const blocs = [el('p', r.traduction, 'traduction')];
+      if (r.points?.length) {
+        const ul = el('ul', '', 'points');
+        for (const p of r.points) {
+          const li = el('li');
+          const jp = el('strong', p.japonais);
+          jp.lang = 'ja';
+          li.append(jp, el('p', p.explication));
+          ul.append(li);
+        }
+        blocs.push(ul);
+      }
+      if (r.nuance) blocs.push(el('p', r.nuance, 'note'));
+      blocs.push(el('p', 'Générée par IA : elle peut se tromper.', 'note'));
+      zone.replaceChildren(...blocs);
+    };
+    const demander = async () => {
+      zone.replaceChildren(el('p', 'L’IA traduit…', 'note'));
+      try {
+        montrer(await api('expliquer', { ...contexte, cache_seul: false }));
+      } catch (e) {
+        zone.replaceChildren(el('p', e.message, 'erreur'), boutonDe('Réessayer', () => void demander()));
+      }
+    };
+    try {
+      const connue = await api('expliquer', { ...contexte, cache_seul: true });
+      if (numero !== numeroFiche) return zone;
+      if (connue) montrer(connue);
+      else zone.append(boutonDe('Traduire et expliquer avec l’IA', () => void demander(), 'b p'));
+    } catch (e) {
+      zone.append(el('p', e.message, 'erreur'));
+    }
+    return zone;
+  }
+
+  async function ouvrirFiche(m, actives, span) {
+    const numero = ++numeroFiche;
+    video.pause();
+    for (const c of zoneSous.querySelectorAll('.choisi')) c.classList.remove('choisi');
+    span.classList.add('choisi');
+    const contexte = L.contexteDe(lignes, actives, infos.serie || 'Crunchyroll', infos.episode);
+    const base = m.suru ? `${m.base}する` : m.base;
+
+    const tete = el('div', '', 'tete');
+    const titre = el('div');
+    const h = el('h3', m.texte);
+    h.lang = 'ja';
+    titre.append(h);
+    if (m.lecture && m.lecture !== m.texte) titre.append(el('p', m.lecture, 'lecture'));
+    tete.append(titre, boutonDe('×', fermerFiche));
+    const nature = L.natureFr(m.nature);
+    zoneFiche.replaceChildren(tete, el('p', base !== m.texte ? `${nature} · forme du dictionnaire : ${base}` : nature, 'forme'));
+    const su = L.savoirTexte(m);
+    if (su) zoneFiche.append(el('p', su, 'forme'));
+    if (m.sens_kaiwa) zoneFiche.append(el('p', `Dans Kaiwa : ${m.sens_kaiwa}`));
+    zoneFiche.scrollTop = 0;
+    zoneFiche.hidden = false;
+
+    try {
+      // La lecture IPADIC porte sur la forme conjuguée : elle ne sert à classer que si le mot ne l'est pas.
+      const lecture = m.base === m.texte ? m.lecture : '';
+      let resultat = await api('chercher', { forme: m.base, nature: m.nature, lecture });
+      let forme = m.base;
+      let suru = m.suru;
+      if (!resultat.entrees.length && m.base !== m.texte) {
+        resultat = await api('chercher', { forme: m.texte, nature: m.nature, lecture: m.lecture });
+        [forme, suru] = [m.texte, false];
+      }
+      if (numero !== numeroFiche) return;
+      const { entrees, potentielDe } = resultat;
+      if (potentielDe) zoneFiche.append(el('p', `Forme potentielle (« pouvoir ») de ${potentielDe}`, 'forme'));
+      if (entrees.length) {
+        zoneFiche.append(...entrees.map((entree, i) => {
+          const a = articleDe(entree);
+          // La carte existante n'est reconnue que pour la première entrée.
+          if (L.cartable(m)) a.append(ajoutCarte(entree, potentielDe ?? forme, suru, i === 0 && m.boite != null, contexte));
+          return a;
+        }));
+      } else {
+        zoneFiche.append(el('p', 'Absent du dictionnaire (nom propre, onomatopée ou découpage imparfait).', 'note'));
+      }
+    } catch (e) {
+      if (numero === numeroFiche) zoneFiche.append(el('p', e.message, 'erreur'));
+    }
+    if (numero !== numeroFiche) return;
+    zoneFiche.append(el('h4', 'Phrase'));
+    zoneFiche.append(await zoneIA(contexte, numero));
+    zoneFiche.append(el('footer', 'JMdict © EDRDG, CC BY-SA 4.0'));
   }
 
   /* ---- Recherche et chargement ---- */
