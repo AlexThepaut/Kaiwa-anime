@@ -4,6 +4,7 @@
 //! Garde-fous : écoute sur 127.0.0.1 seulement, jeton d'appairage obligatoire, et refus de toute requête dont
 //! l'origine n'est pas une extension (une page web ne peut donc pas s'en servir, même par rebond DNS).
 
+use crate::jimaku::Jimaku;
 use crate::kaiwa::{ecrire, lire, Kaiwa};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -238,7 +239,29 @@ fn executer_app(app: &AppHandle, nom: &str, v: Value) -> Option<Result<Value, St
     struct Seuil {
         seuil: u8,
     }
+    #[derive(Deserialize)]
+    struct Recherche {
+        requete: String,
+    }
+    #[derive(Deserialize)]
+    struct Episode {
+        id: i64,
+        episode: Option<u32>,
+    }
+    #[derive(Deserialize)]
+    struct Telechargement {
+        url: String,
+        nom: String,
+        seuil: u8,
+    }
     Some(match nom {
+        "jimaku_chercher" => arg::<Recherche>(v).and_then(|a| rendre(app.state::<Jimaku>().chercher(&a.requete))),
+        "jimaku_fichiers" => arg::<Episode>(v).and_then(|a| rendre(app.state::<Jimaku>().fichiers(a.id, a.episode))),
+        // Télécharge puis analyse : l'extension reçoit les répliques prêtes à afficher, jamais un chemin de fichier.
+        "jimaku_charger" => arg::<Telechargement>(v).and_then(|a| {
+            let chemin = app.state::<Jimaku>().telecharger(&a.url, &a.nom)?;
+            rendre(crate::charger_sous_titres(app.state(), app.state(), chemin, a.seuil))
+        }),
         "etat" => rendre(Ok(app.state::<Kaiwa>().etat())),
         "analyser" => arg::<Texte>(v).and_then(|a| rendre(crate::analyser_phrase(app.state(), app.state(), a.texte))),
         "chercher" => arg::<Mot>(v).and_then(|a| rendre(crate::chercher(app.state(), a.forme, a.nature, a.lecture))),

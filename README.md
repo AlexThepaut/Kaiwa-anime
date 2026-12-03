@@ -189,3 +189,8 @@ moteur à l'extension : analyse, dictionnaire, explications IA et cartes Kaiwa. 
 (Paramètres → Extension Chrome) et refuse toute requête dont l'origine n'est pas une extension Chrome : une page web
 ne peut pas s'en servir. Routes (POST JSON sous `/api/`, jeton en `Authorization: Bearer …`) : `etat`, `analyser`,
 `chercher`, `expliquer`, `connaissances`, `ajouter_carte` ; `GET /api/ping` sert à détecter l'application.
+
+Sous-titres japonais : l'application interroge Jimaku (jimaku.cc) avec **ta** clé d'API, à coller dans Paramètres →
+Sous-titres Jimaku (elle reste dans un fichier à droits restreints). Routes pour l'extension : `jimaku_chercher`
+(`requete`), `jimaku_fichiers` (`id`, `episode`) et `jimaku_charger` (`url`, `nom`, `seuil`), qui télécharge un
+fichier .srt/.ass/.ssa/.vtt de Jimaku dans le cache de l'application et rend les répliques analysées.

@@ -118,6 +118,28 @@ async function extension(zone: HTMLElement) {
   );
 }
 
+/** Clé d'API Jimaku : collée ici par l'utilisateur, jamais relue ni affichée ensuite. */
+async function jimaku(zone: HTMLElement) {
+  const presente = await invoke<boolean>('jimaku_etat').catch(() => false);
+  if (presente) {
+    return zone.replaceChildren(
+      el('p', 'Clé d’API Jimaku enregistrée sur cet ordinateur.', 'note'),
+      bouton('Retirer la clé', async () => { await invoke('jimaku_effacer'); void jimaku(zone); }),
+    );
+  }
+  const champ = el('input');
+  Object.assign(champ, { type: 'password', placeholder: 'Clé d’API de ton compte jimaku.cc', autocomplete: 'off' });
+  champ.setAttribute('aria-label', 'Clé d’API Jimaku');
+  const message = el('p', '', 'erreur');
+  const enregistrer = bouton('Enregistrer', async () => {
+    try { await invoke('jimaku_configurer', { cle: champ.value }); void jimaku(zone); } catch (e) { message.textContent = String(e); }
+  }, 'principal');
+  zone.replaceChildren(
+    el('p', 'Jimaku propose des sous-titres japonais pour l’extension Chrome. Crée un compte sur jimaku.cc, génère une clé sur ta page de compte, puis colle-la ici.', 'note'),
+    champ, enregistrer, message,
+  );
+}
+
 let abonne = false;
 
 export async function ouvrirParametres(suites: Suites) {
@@ -134,6 +156,7 @@ export async function ouvrirParametres(suites: Suites) {
   croix.title = 'Fermer (Échap)';
   tete.append(el('h2', 'Paramètres'), croix);
 
+  const zoneJimaku = el('div', '', 'ia');
   const zoneExtension = el('div', '', 'ia');
   const zoneModele = el('div', '', 'ia');
   const zoneCompte = el('div', '', 'ia');
@@ -167,6 +190,7 @@ export async function ouvrirParametres(suites: Suites) {
     section('Compte Kaiwa', zoneCompte),
     section('Transcription (Whisper)', zoneModele),
     section('Extension Chrome', zoneExtension),
+    section('Sous-titres Jimaku', zoneJimaku),
     section('Sous-titres',
       selection<Furigana>('Furigana', p.furigana, [['inconnus', 'Kanji pas encore validés'], ['toujours', 'Tous les kanji'], ['jamais', 'Aucun']],
         affichage<Furigana>((v) => regler('furigana', v))),
@@ -199,5 +223,6 @@ export async function ouvrirParametres(suites: Suites) {
   dialogue.scrollTop = 0;
   void transcription(zoneModele);
   void extension(zoneExtension);
+  void jimaku(zoneJimaku);
   await compte(zoneCompte);
 }
