@@ -9,6 +9,7 @@ mod kaiwa;
 mod lecons;
 mod medias;
 mod taches;
+mod serveur;
 mod traduction;
 mod sous_titres;
 
@@ -164,6 +165,18 @@ fn ia_apercu(app: AppHandle, kaiwa: State<Kaiwa>, video: PathBuf, sous_titres: O
         depense: kaiwa.depense_du_mois().ok(),
         plafond: kaiwa.plafond_ia().ok(),
     })
+}
+
+/// Port et jeton d'appairage de l'extension Chrome.
+#[tauri::command]
+fn extension_etat(serveur: State<serveur::Serveur>) -> serveur::EtatServeur {
+    serveur.etat()
+}
+
+/// Nouveau jeton : l'extension déjà appairée devra être appairée de nouveau.
+#[tauri::command]
+fn extension_renouveler(serveur: State<serveur::Serveur>) -> Result<serveur::EtatServeur, String> {
+    serveur.renouveler()
 }
 
 #[tauri::command]
@@ -564,6 +577,8 @@ pub fn run() {
             let base = app.path().resolve("jmdict.sqlite", BaseDirectory::Resource)?;
             app.manage(Outils { analyseur: Analyseur::new()?, dico: Mutex::new(Dictionnaire::ouvrir(&base)?) });
             app.manage(Kaiwa::new(app.path().app_config_dir()?));
+            app.manage(serveur::Serveur::new(app.path().app_config_dir()?)?);
+            serveur::demarrer(app.handle());
             let taches = Arc::new(Taches::default());
             app.manage(taches.clone());
             let poignee = app.handle().clone();
@@ -600,6 +615,8 @@ pub fn run() {
             annuler_taches,
             ia_apercu,
             ia_sous_titres,
+            extension_etat,
+            extension_renouveler,
             etat_taches,
             modele_etat,
             choisir_modele

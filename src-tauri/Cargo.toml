@@ -17,4 +17,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 lindera = { version = "7", features = ["embed-ipadic"] }
 ureq = { version = "3", features = ["json"] }
+tiny_http = "0.12"
+getrandom = "0.3"
 rusqlite = { version = "0.37", features = ["bundled"] }

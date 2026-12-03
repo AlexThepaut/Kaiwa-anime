@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { open } from '@tauri-apps/plugin-dialog';
+import { ask, open } from '@tauri-apps/plugin-dialog';
 import { ajouterDossier, dossiers, retirerDossier } from './accueil';
 import { connaissancesChangees, deconnecter, derniereErreur, quandConnaissancesChangent, resume, synchroniser } from './connaissances';
 import { diagnostic } from './diagnostic';
@@ -93,6 +93,31 @@ async function transcription(zone: HTMLElement) {
   );
 }
 
+interface EtatExtension { port: number | null; jeton: string }
+
+/** Appairage de l'extension Chrome : adresse locale de l'app et jeton à coller une fois dans l'extension. */
+async function extension(zone: HTMLElement) {
+  const e = await invoke<EtatExtension>('extension_etat').catch(() => null);
+  if (!e) return zone.replaceChildren(el('p', 'État de l’extension indisponible.', 'erreur'));
+  if (e.port === null) return zone.replaceChildren(el('p', 'Le serveur de l’extension n’a pas pu démarrer : aucun port libre (47653 à 47662).', 'erreur'));
+  const jeton = el('input');
+  Object.assign(jeton, { type: 'password', readOnly: true, value: e.jeton });
+  jeton.setAttribute('aria-label', 'Jeton d’appairage');
+  const copier = bouton('Copier le jeton', () => {
+    void navigator.clipboard.writeText(e.jeton).then(() => { copier.textContent = 'Copié'; setTimeout(() => { copier.textContent = 'Copier le jeton'; }, 1500); });
+  });
+  const renouveler = bouton('Nouveau jeton', async () => {
+    const oui = await ask('L’extension déjà appairée sera refusée tant que tu n’auras pas collé le nouveau jeton. Continuer ?', { title: 'Nouveau jeton', kind: 'warning' });
+    if (oui) { await invoke('extension_renouveler'); void extension(zone); }
+  });
+  const rangee = el('div', '', 'rangee');
+  rangee.append(copier, renouveler);
+  zone.replaceChildren(
+    el('p', `L’extension Chrome parle à cette application sur 127.0.0.1, port ${e.port}. Colle ce jeton dans l’extension pour l’appairer ; il ne quitte pas cet ordinateur.`, 'note'),
+    jeton, rangee,
+  );
+}
+
 let abonne = false;
 
 export async function ouvrirParametres(suites: Suites) {
@@ -109,6 +134,7 @@ export async function ouvrirParametres(suites: Suites) {
   croix.title = 'Fermer (Échap)';
   tete.append(el('h2', 'Paramètres'), croix);
 
+  const zoneExtension = el('div', '', 'ia');
   const zoneModele = el('div', '', 'ia');
   const zoneCompte = el('div', '', 'ia');
   zoneCompte.id = 'compte';
@@ -140,6 +166,7 @@ export async function ouvrirParametres(suites: Suites) {
     tete,
     section('Compte Kaiwa', zoneCompte),
     section('Transcription (Whisper)', zoneModele),
+    section('Extension Chrome', zoneExtension),
     section('Sous-titres',
       selection<Furigana>('Furigana', p.furigana, [['inconnus', 'Kanji pas encore validés'], ['toujours', 'Tous les kanji'], ['jamais', 'Aucun']],
         affichage<Furigana>((v) => regler('furigana', v))),
@@ -171,5 +198,6 @@ export async function ouvrirParametres(suites: Suites) {
   dialogue.showModal();
   dialogue.scrollTop = 0;
   void transcription(zoneModele);
+  void extension(zoneExtension);
   await compte(zoneCompte);
 }

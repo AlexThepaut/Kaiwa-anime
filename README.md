@@ -181,3 +181,11 @@ capture d'image ou de son sur les cartes.
 Logo : `swift scripts/logo.swift` puis `npx tauri icon assets/logo.png` (macOS).
 
 JMdict est la propriété de l'Electronic Dictionary Research and Development Group (licence CC BY-SA 4.0).
+
+## Extension Chrome (en préparation)
+
+L'application ouvre un petit serveur local, `127.0.0.1` seulement (port 47653, ou le suivant s'il est pris), qui sert de
+moteur à l'extension : analyse, dictionnaire, explications IA et cartes Kaiwa. Il exige un **jeton d'appairage**
+(Paramètres → Extension Chrome) et refuse toute requête dont l'origine n'est pas une extension Chrome : une page web
+ne peut pas s'en servir. Routes (POST JSON sous `/api/`, jeton en `Authorization: Bearer …`) : `etat`, `analyser`,
+`chercher`, `expliquer`, `connaissances`, `ajouter_carte` ; `GET /api/ping` sert à détecter l'application.
