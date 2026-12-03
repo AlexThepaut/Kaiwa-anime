@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Kaiwa Anime",
+  "version": "0.1.0",
+  "description": "Sous-titres japonais cliquables sur Crunchyroll, avec l’application Kaiwa Anime.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "background": { "service_worker": "fond.js" },
+  "options_ui": { "page": "options.html", "open_in_tab": true },
+  "content_scripts": [
+    {
+      "matches": ["https://*.crunchyroll.com/*"],
+      "all_frames": true,
+      "js": ["logique.js", "contenu.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

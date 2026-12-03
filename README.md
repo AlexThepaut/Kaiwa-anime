@@ -194,3 +194,13 @@ Sous-titres japonais : l'application interroge Jimaku (jimaku.cc) avec **ta** cl
 Sous-titres Jimaku (elle reste dans un fichier à droits restreints). Routes pour l'extension : `jimaku_chercher`
 (`requete`), `jimaku_fichiers` (`id`, `episode`) et `jimaku_charger` (`url`, `nom`, `seuil`), qui télécharge un
 fichier .srt/.ass/.ssa/.vtt de Jimaku dans le cache de l'application et rend les répliques analysées.
+
+### Installer l'extension (essai)
+
+Dossier `extension/`. Dans Chrome : `chrome://extensions` → activer le **mode développeur** → **Charger l'extension non
+empaquetée** → choisir le dossier `extension`. Ouvrir ses **options**, y coller le jeton (Paramètres de l'application →
+Extension Chrome), puis sur un épisode Crunchyroll cliquer sur le bouton « 字 » en haut à droite de la vidéo : le
+panneau cherche la série sur Jimaku, propose les fichiers de l'épisode et affiche celui qu'on choisit, avec un
+décalage réglable. Le choix est retenu par épisode. Crunchyroll incruste ses sous-titres dans l'image : la case
+« Masquer les sous-titres incrustés du site » pose une bande noire réglable en bas de l'image (elle s'efface
+quelques secondes quand la souris bouge, pour laisser voir les commandes du lecteur). Tests des fonctions pures : `node --test extension/tests`.
