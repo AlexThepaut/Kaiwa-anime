@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<title>Kaiwa Anime : options</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 520px; margin: 40px auto; padding: 0 16px; }
+  input { width: 100%; box-sizing: border-box; padding: 6px 8px; font: inherit; }
+  button { margin-top: 8px; padding: 6px 14px; font: inherit; }
+  #etat { margin-top: 12px; }
+  .ok { color: #2b6b3a; } .non { color: #a33; }
+</style>
+<h1>Kaiwa Anime</h1>
+<p>Dans l’application, ouvre <b>Paramètres → Extension Chrome</b>, copie le jeton et colle-le ici. Il reste sur cet ordinateur.</p>
+<label>Jeton d’appairage<input id="jeton" type="password" autocomplete="off"></label>
+<button id="enregistrer">Enregistrer et tester</button>
+<p id="etat" role="status"></p>
+<script src="options.js"></script>

@@ -181,3 +181,37 @@ capture d'image ou de son sur les cartes.
 Logo : `swift scripts/logo.swift` puis `npx tauri icon assets/logo.png` (macOS).
 
 JMdict est la propriété de l'Electronic Dictionary Research and Development Group (licence CC BY-SA 4.0).
+
+## Extension Chrome (en préparation)
+
+L'application ouvre un petit serveur local, `127.0.0.1` seulement (port 47653, ou le suivant s'il est pris), qui sert de
+moteur à l'extension : analyse, dictionnaire, explications IA et cartes Kaiwa. Il exige un **jeton d'appairage**
+(Paramètres → Extension Chrome) et refuse toute requête dont l'origine n'est pas une extension Chrome : une page web
+ne peut pas s'en servir. Routes (POST JSON sous `/api/`, jeton en `Authorization: Bearer …`) : `etat`, `analyser`,
+`chercher`, `expliquer`, `connaissances`, `ajouter_carte` ; `GET /api/ping` sert à détecter l'application.
+
+Sous-titres japonais : l'application interroge Jimaku (jimaku.cc) avec **ta** clé d'API, à coller dans Paramètres →
+Sous-titres Jimaku (elle reste dans un fichier à droits restreints). Routes pour l'extension : `jimaku_chercher`
+(`requete`), `jimaku_fichiers` (`id`, `episode`) et `jimaku_charger` (`url`, `nom`, `seuil`), qui télécharge un
+fichier .srt/.ass/.ssa/.vtt de Jimaku dans le cache de l'application et rend les répliques analysées.
+
+### Installer l'extension (essai)
+
+Dossier `extension/`. Dans Chrome : `chrome://extensions` → activer le **mode développeur** → **Charger l'extension non
+empaquetée** → choisir le dossier `extension`. Ouvrir ses **options**, y coller le jeton (Paramètres de l'application →
+Extension Chrome), puis sur un épisode Crunchyroll cliquer sur le bouton « 字 » en haut à droite de la vidéo : le
+panneau cherche la série sur Jimaku, propose les fichiers de l'épisode et affiche celui qu'on choisit, avec un
+décalage réglable. Le choix est retenu par épisode. Crunchyroll incruste ses sous-titres dans l'image : la case
+« Masquer les sous-titres incrustés du site » pose une bande noire réglable en bas de l'image (elle s'efface
+quelques secondes quand la souris bouge, pour laisser voir les commandes du lecteur). Un clic sur un mot du sous-titre (la vidéo se met en pause) ouvre sa fiche : sens du dictionnaire, ce que Kaiwa en
+sait, « ＋ flashcard » (jamais d'écrasement d'une carte existante, comme dans l'application) et la traduction avec
+explication de la phrase par l'IA (celle déjà en cache s'affiche seule ; sinon elle consomme ton plafond mensuel, sur
+clic). Recalage : si le fichier dérive (coupures pub, version différente), mettre en pause au moment où une réplique
+est prononcée, choisir cette réplique avec ◀ ▶ et cliquer « Elle est dite maintenant » ; refaire vers la fin de
+l'épisode (au moins 2 min d'écart) et le décalage est interpolé entre les points. Les points sont retenus par épisode.
+**Prime Video** (`primevideo.com`) est pris en charge de la même façon : le titre et l'épisode viennent du lecteur
+(`S.1 Ép.3` → saison 1, épisode 3 ; si les commandes sont cachées, le titre de l'onglet sert de repli et on peut
+corriger dans le panneau), et le changement d'épisode est suivi sans recharger. Ses sous-titres étant du texte, la case
+« Masquer les sous-titres du site » les cache sans bande noire. Le numéro d'épisode est celui de la saison : pour une
+saison 2, choisir la bonne entrée Jimaku dans la liste. Pas encore testé sur un vrai compte hors du banc d'essai.
+Tests des fonctions pures : `node --test extension/tests`.
