@@ -149,3 +149,15 @@ test('réplique proche et formats', () => {
   assert.equal(L.formaterDelta(-1.84), '−1,8 s');
   assert.equal(L.formaterDelta(0.04), '+0,0 s');
 });
+
+test('Prime Video : série, épisode et clé distincte par épisode', () => {
+  const a = L.infosPrime({ titre: 'Domestic Girlfriend - Love x Dilemma', info: 'S.1 Ép.1 Tu veux coucher avec moi ?', titreOnglet: 'Prime Video: X', adresse: 'https://www.primevideo.com/region/eu/detail/0LHE?ref_=a#vieux' });
+  assert.deepEqual(a, { serie: 'Domestic Girlfriend - Love x Dilemma', episode: 1, url: 'https://www.primevideo.com/region/eu/detail/0LHE?ref_=a#s1e1' });
+  const b = L.infosPrime({ titre: '', info: '', titreOnglet: 'Prime Video: Domestic Girlfriend - Love x Dilemma', adresse: 'https://www.primevideo.com/region/eu/detail/0LHE' });
+  assert.equal(b.serie, 'Domestic Girlfriend - Love x Dilemma');
+  assert.equal(b.episode, null);
+  assert.equal(L.infosPrime({ titre: 'A', info: 'Saison 2 Épisode 11', adresse: 'https://p.test/d/1' }).url, 'https://p.test/d/1#s2e11');
+  assert.notEqual(L.cleEpisode(a.url), L.cleEpisode('https://www.primevideo.com/region/eu/detail/0LHE#s1e2'));
+  assert.equal(L.extraireNumero(['S.1 Ép.4 Titre']), 4);
+  assert.equal(L.extraireNumero(['Step 5']), null);
+});

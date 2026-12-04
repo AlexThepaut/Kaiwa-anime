@@ -18,7 +18,7 @@
 
   /** Numéro d'épisode lu dans des textes de la page (titre, titres de section…). */
   function extraireNumero(textes) {
-    const motifs = [/第\s*(\d{1,3})\s*話/, /\b(?:episode|épisode|ep\.?)\s*(\d{1,3})\b/i, /\bE(\d{1,3})\b/, /#\s*(\d{1,3})\b/];
+    const motifs = [/第\s*(\d{1,3})\s*話/, /(?:^|[^\p{L}\d])(?:episode|épisode|ép|ep)\.?\s*(\d{1,3})\b/iu, /\bE(\d{1,3})\b/, /#\s*(\d{1,3})\b/];
     for (const motif of motifs) {
       for (const texte of textes) {
         const m = typeof texte === 'string' && texte.match(motif);
@@ -33,6 +33,7 @@
     return String(texte || '')
       .replace(/\s*[-|–—]\s*(?:(?:watch|regardez|regarder)\s+(?:on|sur)\s+)?crunchyroll.*$/i, '')
       .replace(/^\s*(?:watch|regarder)\s+/i, '')
+      .replace(/^\s*prime video\s*:\s*/i, '')
       .replace(/\s*[-–:]?\s*(?:episode|épisode|ep\.?|E)\s*\d+.*$/i, '')
       .replace(/\s*第\s*\d+\s*話.*$/, '')
       .trim();
@@ -65,6 +66,18 @@
     return { serie: serie.trim(), episode };
   }
 
+  /**
+   * Prime Video : titre et ligne d'épisode du lecteur (vides tant que ses commandes sont cachées), sinon le titre de
+   * l'onglet. Tous les épisodes partagent la même adresse : saison et épisode vont dans le fragment, pour la clé.
+   */
+  function infosPrime({ titre = '', info = '', titreOnglet = '', adresse = '' }) {
+    const serie = nettoyerSerie(titre) || nettoyerSerie(titreOnglet);
+    const episode = extraireNumero([info]);
+    const saison = (String(info).match(/(?:^|[^\p{L}\d])(?:s|saison|season)\.?\s*(\d{1,2})\b/iu) || [])[1];
+    const base = String(adresse).split('#')[0];
+    return { serie, episode, url: `${base}#s${saison ?? '?'}e${episode ?? '?'}` };
+  }
+
   /** Meilleurs fichiers d'abord : minutage corrigé, japonais seul, jamais la transcription automatique. */
   function ranger(fichiers) {
     const note = (nom) =>
@@ -77,7 +90,7 @@
     try {
       const u = new URL(adresse);
       const m = u.pathname.match(/\/watch\/([A-Za-z0-9]+)/);
-      return m ? m[1] : u.pathname;
+      return m ? m[1] : u.pathname + u.hash;
     } catch {
       return String(adresse);
     }
@@ -187,7 +200,7 @@
 
   const formaterDelta = (d) => `${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(1).replace('.', ',')} s`;
 
-  const api = { deltaA, tempsSousTitre, ajouterAncre, indexProche, formaterTemps, formaterDelta, ECART_MIN, natureFr, savoirTexte, cartable, titreEpisode, contexteDe, jourLocal, sensDe, carteDe, zoneImage, repliquesA, extraireNumero, nettoyerSerie, infosDepuis, ranger, cleEpisode };
+  const api = { deltaA, tempsSousTitre, ajouterAncre, indexProche, formaterTemps, formaterDelta, ECART_MIN, natureFr, savoirTexte, cartable, titreEpisode, contexteDe, jourLocal, sensDe, carteDe, zoneImage, repliquesA, extraireNumero, nettoyerSerie, infosDepuis, infosPrime, ranger, cleEpisode };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else racine.KaiwaLogique = api;
 })(typeof self !== 'undefined' ? self : globalThis);

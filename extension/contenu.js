@@ -8,7 +8,37 @@
 
   const L = self.KaiwaLogique;
   const EST_HAUT = window.top === window;
-  const ORIGINE_SITE = /^https:\/\/([a-z0-9-]+\.)*crunchyroll\.com$/;
+
+  /* ---- Les sites pris en charge ---- */
+  const CRUNCHYROLL = {
+    nom: 'Crunchyroll',
+    origine: /^https:\/\/([a-z0-9-]+\.)*crunchyroll\.com$/,
+    cssMasque: null, // sous-titres incrustés dans l'image : on les cache par une bande noire
+    video: (v) => v.offsetWidth >= 300 && v.offsetHeight >= 150,
+    lire() {
+      const jsonld = [...document.querySelectorAll('script[type="application/ld+json"]')]
+        .map((s) => { try { return JSON.parse(s.textContent); } catch { return null; } })
+        .filter(Boolean);
+      const titres = [document.querySelector('meta[property="og:title"]')?.content, document.title, document.querySelector('h1')?.textContent];
+      const lienSerie = document.querySelector('a[href*="/series/"]')?.textContent ?? '';
+      return { ...L.infosDepuis({ jsonld, lienSerie, titres }), url: location.href };
+    },
+  };
+  const PRIME = {
+    nom: 'Prime Video',
+    origine: /^https:\/\/([a-z0-9-]+\.)*primevideo\.com$/,
+    // Ses sous-titres sont du texte dans la page : on les cache sans bande noire.
+    cssMasque: '.atvwebplayersdk-captions-text { visibility: hidden !important; }',
+    video: (v) => v.offsetWidth >= 300 && v.offsetHeight >= 150 && !!v.closest('#dv-web-player'),
+    lire() {
+      const texte = (sel) => document.querySelector(sel)?.textContent.trim() ?? '';
+      return L.infosPrime({
+        titre: texte('.atvwebplayersdk-title-text'), info: texte('.atvwebplayersdk-episode-info'),
+        titreOnglet: document.title, adresse: location.href,
+      });
+    },
+  };
+  const SITE = /(^|\.)primevideo\.com$/.test(location.hostname) ? PRIME : CRUNCHYROLL;
   const SEUIL_KAIWA = 4;
   const POLICE_MIN = 18;
 
@@ -23,18 +53,11 @@
   };
 
   /* ---- Ce que la page sait de l'épisode ---- */
-  function lirePage() {
-    const jsonld = [...document.querySelectorAll('script[type="application/ld+json"]')]
-      .map((s) => { try { return JSON.parse(s.textContent); } catch { return null; } })
-      .filter(Boolean);
-    const titres = [document.querySelector('meta[property="og:title"]')?.content, document.title, document.querySelector('h1')?.textContent];
-    const lienSerie = document.querySelector('a[href*="/series/"]')?.textContent ?? '';
-    return { ...L.infosDepuis({ jsonld, lienSerie, titres }), url: location.href };
-  }
+  const lirePage = () => SITE.lire();
 
   if (EST_HAUT) {
     window.addEventListener('message', (e) => {
-      if (e.data?.kaiwa === 'infos?' && ORIGINE_SITE.test(e.origin)) e.source.postMessage({ kaiwa: 'infos', ...lirePage() }, e.origin);
+      if (e.data?.kaiwa === 'infos?' && SITE.origine.test(e.origin)) e.source.postMessage({ kaiwa: 'infos', ...lirePage() }, e.origin);
     });
   }
 
@@ -42,7 +65,7 @@
     return new Promise((fin) => {
       if (EST_HAUT) return fin(lirePage());
       const recu = (e) => {
-        if (e.source !== parent || e.data?.kaiwa !== 'infos' || !ORIGINE_SITE.test(e.origin)) return;
+        if (e.source !== parent || e.data?.kaiwa !== 'infos' || !SITE.origine.test(e.origin)) return;
         window.removeEventListener('message', recu);
         fin({ serie: String(e.data.serie ?? ''), episode: Number.isInteger(e.data.episode) ? e.data.episode : null, url: String(e.data.url ?? '') });
       };
@@ -124,7 +147,7 @@
     <button class="b" id="caler" type="button">Elle est dite maintenant</button>
     <ul id="ancres"></ul>
   </div>
-  <label class="coche"><span><input id="masque-actif" type="checkbox"> Masquer les sous-titres incrustés du site</span></label>
+  <label class="coche"><span><input id="masque-actif" type="checkbox"> <span id="masque-texte">Masquer les sous-titres incrustés du site</span></span></label>
   <label id="zone-hauteur">Hauteur de la bande noire<input id="masque-hauteur" type="range" min="8" max="40" step="1"></label>
   <p id="statut" role="status"></p>
 </div>`;
@@ -179,7 +202,7 @@
       fontSize: px(Math.max(POLICE_MIN, image.height * 0.045)),
     });
     // La bande ne doit pas cacher les commandes du lecteur : elle s'efface quand la souris bouge, sauf pendant le réglage.
-    const visible = masque.actif && (!bougee || !$('panneau').hidden);
+    const visible = masque.actif && !SITE.cssMasque && (!bougee || !$('panneau').hidden);
     Object.assign($('masque').style, {
       display: visible ? 'block' : 'none', left: px(image.left), width: px(image.width),
       bottom: px(Math.max(0, innerHeight - image.bottom)), height: px(image.height * masque.hauteur / 100),
@@ -330,7 +353,7 @@
     video.pause();
     for (const c of zoneSous.querySelectorAll('.choisi')) c.classList.remove('choisi');
     span.classList.add('choisi');
-    const contexte = L.contexteDe(lignes, actives, infos.serie || 'Crunchyroll', infos.episode);
+    const contexte = L.contexteDe(lignes, actives, infos.serie || SITE.nom, infos.episode);
     const base = m.suru ? `${m.base}する` : m.base;
 
     const tete = el('div', '', 'tete');
@@ -509,9 +532,18 @@
       stocker();
     });
   }
+  // Sur un site dont les sous-titres sont du texte, une feuille de style les cache au lieu de la bande noire.
+  const styleMasque = document.createElement('style');
+  const appliquerMasque = () => {
+    if (!SITE.cssMasque) return;
+    styleMasque.textContent = masque.actif ? SITE.cssMasque : '';
+    if (!styleMasque.isConnected) document.head.append(styleMasque);
+  };
+  if (SITE.cssMasque) $('masque-texte').textContent = 'Masquer les sous-titres du site';
   const reglerMasque = () => {
     masque = { actif: $('masque-actif').checked, hauteur: Number($('masque-hauteur').value) };
-    $('zone-hauteur').hidden = !masque.actif;
+    $('zone-hauteur').hidden = !masque.actif || !!SITE.cssMasque;
+    appliquerMasque();
     chrome.storage.local.set({ masque }).catch(() => {});
   };
   $('masque-actif').addEventListener('change', reglerMasque);
@@ -527,7 +559,8 @@
     if (m && typeof m.hauteur === 'number') masque = { actif: !!m.actif, hauteur: Math.min(40, Math.max(8, m.hauteur)) };
     $('masque-actif').checked = masque.actif;
     $('masque-hauteur').value = String(masque.hauteur);
-    $('zone-hauteur').hidden = !masque.actif;
+    $('zone-hauteur').hidden = !masque.actif || !!SITE.cssMasque;
+    appliquerMasque();
     infos = await demanderInfos();
     cle = L.cleEpisode(infos.url);
     $('serie').value = infos.serie;
@@ -543,12 +576,32 @@
     }
   }
 
+  /* Prime Video enchaîne les épisodes sans recharger la page : on relance quand le lecteur en annonce un autre. */
+  let derniereLecture = '';
+  async function surveillerEpisode() {
+    if (SITE !== PRIME || !lancee) return;
+    const lu = SITE.lire();
+    // Commandes cachées : le lecteur ne dit rien, on garde ce qu'on sait.
+    if (lu.episode === null || lu.url === derniereLecture) return;
+    const inconnuAvant = derniereLecture.endsWith('e?');
+    derniereLecture = lu.url;
+    if (lu.url === infos.url) return;
+    // Épisode jusque-là inconnu et déjà des sous-titres choisis : on ne les écrase pas.
+    if (inconnuAvant && lignes.length) return;
+    lignes = []; choix = null; ancres = []; decalage = 0; derniere = '';
+    $('fichiers').replaceChildren();
+    $('decalage').textContent = formaterDecalage();
+    await demarrer();
+  }
+  setInterval(() => void surveillerEpisode(), 1000);
+
   let lancee = false;
   setInterval(() => {
-    const candidates = [...document.querySelectorAll('video')].filter((v) => v.isConnected && v.offsetWidth >= 300 && v.offsetHeight >= 150);
+    const candidates = [...document.querySelectorAll('video')].filter((v) => v.isConnected && SITE.video(v));
     video = candidates.sort((a, b) => b.offsetWidth * b.offsetHeight - a.offsetWidth * a.offsetHeight)[0] ?? null;
     if (video && !lancee) {
       lancee = true;
+      derniereLecture = SITE.lire().url;
       placer();
       reveler();
       void demarrer();

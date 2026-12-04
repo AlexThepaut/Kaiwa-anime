@@ -209,4 +209,9 @@ explication de la phrase par l'IA (celle déjà en cache s'affiche seule ; sinon
 clic). Recalage : si le fichier dérive (coupures pub, version différente), mettre en pause au moment où une réplique
 est prononcée, choisir cette réplique avec ◀ ▶ et cliquer « Elle est dite maintenant » ; refaire vers la fin de
 l'épisode (au moins 2 min d'écart) et le décalage est interpolé entre les points. Les points sont retenus par épisode.
+**Prime Video** (`primevideo.com`) est pris en charge de la même façon : le titre et l'épisode viennent du lecteur
+(`S.1 Ép.3` → saison 1, épisode 3 ; si les commandes sont cachées, le titre de l'onglet sert de repli et on peut
+corriger dans le panneau), et le changement d'épisode est suivi sans recharger. Ses sous-titres étant du texte, la case
+« Masquer les sous-titres du site » les cache sans bande noire. Le numéro d'épisode est celui de la saison : pour une
+saison 2, choisir la bonne entrée Jimaku dans la liste. Pas encore testé sur un vrai compte hors du banc d'essai.
 Tests des fonctions pures : `node --test extension/tests`.
