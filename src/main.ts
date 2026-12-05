@@ -9,6 +9,7 @@ import { afficherAccueil, ajouterDossier, retourAccueil } from './accueil';
 import { quandConnaissancesChangent, synchroniser } from './connaissances';
 import { suivreTaches } from './taches';
 import { appliquerPreferences, choisirSousTitres, initialiser, ouvrirVideo, recolorer, touches, videoOuverte } from './lecteur';
+import { verifierAuLancement } from './miseajour';
 import { ouvrirParametres } from './parametres';
 import { $ } from './outils';
 
@@ -39,6 +40,7 @@ $('parametres-accueil').addEventListener('click', () => void ouvrirParametres({
   dossiers: accueil,
   affichage: appliquerPreferences,
 }));
+verifierAuLancement();
 // Relit Kaiwa à chaque lancement si le compte est relié ; hors ligne, la dernière copie sert.
 void invoke<{ email: string | null }>('kaiwa_etat').then(({ email }) => { if (email) void synchroniser().catch(() => {}); });
 

@@ -584,6 +584,8 @@ fn marquer(kaiwa: State<Kaiwa>, forme: String, marque: Option<Marque>) -> Result
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         // Fermer le lecteur ferme aussi le panneau détaché.
         .on_window_event(|fenetre, evenement| {
             if fenetre.label() == "main" && matches!(evenement, tauri::WindowEvent::Destroyed) {

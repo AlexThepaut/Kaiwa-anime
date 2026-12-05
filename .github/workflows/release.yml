@@ -1,0 +1,152 @@
+# Publie une version : `git tag v0.2.0 && git push origin v0.2.0`.
+# L'application installée lit `latest.json` dans la dernière release et propose la mise à jour (paquets signés).
+# Prérequis : secret TAURI_SIGNING_PRIVATE_KEY (contenu de la clé privée) et numéro de version à jour dans
+# package.json, src-tauri/Cargo.toml et src-tauri/tauri.conf.json (le workflow le vérifie).
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  JMDICT: '3.6.2%2B20261123231529'
+  SOMME_ENG: fbeabd2f9dce8d5b2c831e1ee6f859f8f200dd6c96d7a16f0f0004dd5bc9c786
+  SOMME_FRE: 99712c7346cc3980edb94449a7cd109a04c00c99fff8b544aaa32a03dcea4594
+
+jobs:
+  verifier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: La version de l'étiquette est celle des fichiers
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          for f in package.json src-tauri/tauri.conf.json; do
+            grep -q "\"version\": \"$v\"" "$f" || { echo "$f n'est pas à la version $v"; exit 1; }
+          done
+          grep -q "^version = \"$v\"" src-tauri/Cargo.toml || { echo "Cargo.toml n'est pas à la version $v"; exit 1; }
+
+  windows:
+    needs: verifier
+    runs-on: windows-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Rust à jour
+        run: rustup update stable && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-windows-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-windows-
+
+      - name: Dictionnaire JMdict
+        shell: bash
+        run: |
+          mkdir -p data
+          for langue in eng fre; do
+            somme=SOMME_${langue^^}
+            curl -sSfL -o "data/$langue.tgz" "https://github.com/scriptin/jmdict-simplified/releases/download/$JMDICT/jmdict-$langue-$JMDICT.json.tgz"
+            echo "${!somme} *data/$langue.tgz" | sha256sum -c -
+            tar -xzf "data/$langue.tgz" -C data
+          done
+          npm run dico
+
+      - run: npm ci
+
+      # ffmpeg (empreinte vérifiée) et whisper-cli compilé : gardés d'un build à l'autre.
+      - uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries/*.exe
+          key: outils-windows-${{ hashFiles('scripts/outils.mjs') }}
+
+      - run: npm run outils
+
+      # La compilation Rust a besoin du dossier dist/.
+      - run: npm run build
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Kaiwa Anime ${{ github.ref_name }}'
+          releaseBody: 'Mise à jour automatique : l’application la propose au prochain lancement.'
+          releaseDraft: false
+          includeUpdaterJson: true
+          args: --bundles nsis
+
+  mac:
+    # Machine Apple Silicon : l'app produite est pour les Mac M1 et suivants.
+    needs: verifier
+    runs-on: macos-latest
+    env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      # Signature locale : sans elle, macOS refuse tout net une app venue d'ailleurs.
+      APPLE_SIGNING_IDENTITY: '-'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Rust à jour
+        run: rustup update stable && rustup default stable
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-mac-${{ hashFiles('src-tauri/Cargo.lock') }}
+          restore-keys: cargo-mac-
+
+      - name: Dictionnaire JMdict
+        run: |
+          mkdir -p data
+          for langue in eng fre; do
+            if [ "$langue" = eng ]; then somme=$SOMME_ENG; else somme=$SOMME_FRE; fi
+            curl -sSfL -o "data/$langue.tgz" "https://github.com/scriptin/jmdict-simplified/releases/download/$JMDICT/jmdict-$langue-$JMDICT.json.tgz"
+            echo "$somme  data/$langue.tgz" | shasum -a 256 -c -
+            tar -xzf "data/$langue.tgz" -C data
+          done
+          npm run dico
+
+      - run: npm ci
+
+      - uses: actions/cache@v4
+        with:
+          path: src-tauri/binaries/*-apple-darwin
+          key: outils-mac-${{ hashFiles('scripts/outils.mjs') }}
+
+      - run: npm run outils
+
+      - run: npm run build
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Kaiwa Anime ${{ github.ref_name }}'
+          releaseBody: 'Mise à jour automatique : l’application la propose au prochain lancement.'
+          releaseDraft: false
+          includeUpdaterJson: true
+          args: --bundles app,dmg
