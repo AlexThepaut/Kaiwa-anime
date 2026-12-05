@@ -4,6 +4,7 @@ import { ajouterDossier, dossiers, retirerDossier } from './accueil';
 import { connaissancesChangees, deconnecter, derniereErreur, quandConnaissancesChangent, resume, synchroniser } from './connaissances';
 import { diagnostic } from './diagnostic';
 import { connexion } from './explication';
+import { chercherMiseAJour, versionActuelle } from './miseajour';
 import { $, ecrire, el, lire } from './outils';
 import { legende, preferences, regler, type Furigana } from './preferences';
 import type { Attente, EtatKaiwa } from './types';
@@ -140,6 +141,19 @@ async function jimaku(zone: HTMLElement) {
   );
 }
 
+/** Version installée et recherche manuelle d'une mise à jour. */
+async function miseAJour(zone: HTMLElement) {
+  const message = el('p', '', 'note');
+  const chercher = bouton('Chercher une mise à jour', async () => {
+    chercher.disabled = true;
+    message.className = 'note';
+    message.textContent = 'Recherche…';
+    try { message.textContent = await chercherMiseAJour(); } catch (e) { message.className = 'erreur'; message.textContent = `Impossible de vérifier : ${String(e)}`; }
+    chercher.disabled = false;
+  });
+  zone.replaceChildren(el('p', `Version installée : ${await versionActuelle() || 'inconnue'}. L’application cherche une mise à jour à chaque lancement.`, 'note'), chercher, message);
+}
+
 let abonne = false;
 
 export async function ouvrirParametres(suites: Suites) {
@@ -160,6 +174,7 @@ export async function ouvrirParametres(suites: Suites) {
   const zoneExtension = el('div', '', 'ia');
   const zoneModele = el('div', '', 'ia');
   const zoneCompte = el('div', '', 'ia');
+  const zoneMiseAJour = el('div', '', 'ia');
   zoneCompte.id = 'compte';
 
   const affichage = <T>(changer: (v: T) => void) => (v: T) => { changer(v); suites.affichage(); };
@@ -189,6 +204,7 @@ export async function ouvrirParametres(suites: Suites) {
     tete,
     section('Compte Kaiwa', zoneCompte),
     section('Transcription (Whisper)', zoneModele),
+    section('Mise à jour', zoneMiseAJour),
     section('Extension Chrome', zoneExtension),
     section('Sous-titres Jimaku', zoneJimaku),
     section('Sous-titres',
@@ -222,6 +238,7 @@ export async function ouvrirParametres(suites: Suites) {
   dialogue.showModal();
   dialogue.scrollTop = 0;
   void transcription(zoneModele);
+  void miseAJour(zoneMiseAJour);
   void extension(zoneExtension);
   void jimaku(zoneJimaku);
   await compte(zoneCompte);

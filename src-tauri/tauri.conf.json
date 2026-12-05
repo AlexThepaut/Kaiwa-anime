@@ -19,8 +19,16 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "createUpdaterArtifacts": true,
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
     "externalBin": ["binaries/ffmpeg", "binaries/whisper-cli"],
     "resources": { "ressources/jmdict.sqlite": "jmdict.sqlite" }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUxOTM5MjUwMjE2MTUxRUUKUldUdVVXRWhVSktUNFhzMitYckdJdE04SWNuTDg0cXlqWXFjYURNa29lMHVNbVEvNEtleTA1RTEK",
+      "endpoints": ["https://github.com/AlexThepaut/Kaiwa-anime/releases/latest/download/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
   }
 }

@@ -71,6 +71,24 @@ après le premier refus dans « Réglages Système → Confidentialité et sécu
 Sur un autre ordinateur : copier vidéos et sous-titres, fournir le modèle Whisper et se reconnecter à Kaiwa. Reprises,
 réglages, mots marqués et envois en attente restent propres à chaque ordinateur.
 
+### Mises à jour automatiques
+
+L'application cherche une nouvelle version à chaque lancement (et dans Paramètres → Mise à jour), propose de
+l'installer, puis redémarre. Les versions sont des *releases* GitHub signées : le fichier `latest.json` de la dernière
+release dit où télécharger, et l'application refuse tout paquet qui n'est pas signé avec notre clé (la clé publique est
+dans `src-tauri/tauri.conf.json`). Le dépôt doit donc être public.
+
+Publier une version :
+
+1. une fois : générer la clé (`npx tauri signer generate -w ~/.tauri/kaiwa-anime.key`), mettre le **contenu** du fichier
+   dans le secret de dépôt `TAURI_SIGNING_PRIVATE_KEY` (Settings → Secrets and variables → Actions) et la clé publique
+   dans `tauri.conf.json` ; sans la clé privée, plus aucune mise à jour n'est possible : la sauvegarder ;
+2. changer le numéro dans `package.json`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json` ;
+3. `git tag v0.2.0 && git push origin v0.2.0` : le workflow « Release » compile Windows et macOS et publie la release.
+
+La première installation d'une version contenant ce mécanisme se fait à la main ; les suivantes sont automatiques.
+Sur Mac, l'app n'a pas de signature de développeur Apple : la mise à jour automatique reste à essayer.
+
 ## Utilisation
 
 **Accueil** : « Ajouter un dossier » (celui d'une série, ou celui qui les contient). L'épisode en cours est à la une,
