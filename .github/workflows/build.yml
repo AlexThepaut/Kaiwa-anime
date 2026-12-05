@@ -19,6 +19,9 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      # Les paquets de mise à jour sont signés à chaque compilation : sans la clé, tauri build échoue.
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -111,6 +114,7 @@ jobs:
     # Machine Apple Silicon : l'app produite est pour les Mac M1 et suivants.
     runs-on: macos-latest
     env:
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
       # Signature locale : sans elle, macOS refuse tout net une app venue d'ailleurs.
       APPLE_SIGNING_IDENTITY: '-'
     steps:
