@@ -1,14 +1,17 @@
 /* Page de la fenêtre détachée : analyse et répliques. La vidéo et les réglages restent dans le lecteur. */
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import '@fontsource/zen-maru-gothic/400.css';
+import '@fontsource/zen-maru-gothic/500.css';
 import '@fontsource/zen-maru-gothic/700.css';
 import '@fontsource/shippori-mincho/700.css';
+import './tokens.css';
 import './style.css';
 import { quandConnaissancesChangent } from './connaissances';
 import { quandDemandeIA } from './explication';
 import { $, el } from './outils';
 import { afficherPhrase } from './phrase';
 import { duLecteur, versLecteur, type LigneDetachee, type OngletDetache } from './pont';
+import { suivreTheme } from './theme';
 
 const liste = $('repliques');
 let courante = -1;
@@ -68,4 +71,5 @@ async function demarrer() {
   versLecteur('pret', null);
 }
 
+suivreTheme();
 void demarrer();

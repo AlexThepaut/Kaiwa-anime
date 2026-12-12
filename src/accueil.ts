@@ -7,6 +7,7 @@ import type { Episode, Part, Serie } from './types';
 import { aConvertir, avancement, preparer, quandTacheFinie, quandTachesChangent, type Demande } from './taches';
 import { proposerExplications } from './ia';
 import { vignette } from './vignettes';
+import { icone } from './composants';
 
 export const dossiers = () => lire<string[]>('dossiers', []);
 
@@ -96,6 +97,13 @@ function bouton(texte: string, classe: string, action: () => void) {
   return b;
 }
 
+/** Le rond « lire » au centre d'une vignette. */
+function jouer() {
+  const rond = el('span', '', 'jouer');
+  rond.append(icone('lire'));
+  return rond;
+}
+
 function image(classe: string) {
   const cadre = el('span', '', classe);
   const img = el('img');
@@ -116,7 +124,7 @@ function carte(f: Fiche, ouvrir: Ouvrir) {
   const bloc = el('div', '', 'carte');
   const b = bouton('', 'episode', () => ouvrir(video!));
   const cadre = image('vignette');
-  cadre.append(el('span', numero === null ? '会' : String(numero), 'numero'), el('span', '▶', 'jouer'));
+  cadre.append(el('span', numero === null ? '会' : String(numero), 'numero'), jouer());
   if (video && f.duree && (f.entame || f.fini)) cadre.append(avance(f));
   b.append(cadre, el('strong', titre), el('small', etat(f)));
   bloc.append(b);
@@ -154,7 +162,9 @@ function une(f: Fiche, ouvrir: Ouvrir, titre = f.episode.titre, surtitre = f.ser
     texte.append(el('p', f.aSousTitres ? 'Prêt à regarder' : 'Pas de sous-titres'));
   }
   const actions = el('div', '', 'actions');
-  actions.append(bouton(f.entame ? '▶ Reprendre' : '▶ Regarder', 'jouer-une', () => ouvrir(video)));
+  const regarder = bouton(f.entame ? 'Reprendre' : 'Regarder', 'jouer-une', () => ouvrir(video));
+  regarder.prepend(icone('lire'));
+  actions.append(regarder);
   if (f.aSousTitres) actions.append(vocabulaire(f, ouvrir, ''));
   else actions.append(bouton('Générer les sous-titres', '', () => void preparer([demandeDe(f)])));
   actions.append(...enPlus);
@@ -169,13 +179,19 @@ function rangee(titre: string, fiches: Fiche[], ouvrir: Ouvrir, courante?: Fiche
   const bande = el('div', '', 'bande');
   bande.append(...fiches.map((f) => carte(f, ouvrir)));
   const defiler = (sens: number) => bande.scrollBy({ left: sens * bande.clientWidth * 0.85, behavior: 'smooth' });
-  const gauche = bouton('‹', 'fleche gauche', () => defiler(-1));
+  const gauche = bouton('', 'fleche gauche', () => defiler(-1));
+  gauche.append(icone('retour'));
   gauche.setAttribute('aria-label', 'Épisodes précédents');
-  const droite = bouton('›', 'fleche droite', () => defiler(1));
+  const droite = bouton('', 'fleche droite', () => defiler(1));
+  droite.append(icone('suite'));
   droite.setAttribute('aria-label', 'Épisodes suivants');
   const tete = el('div', '', 'titre-serie');
   const nom = el('h3');
-  nom.append(voir ? bouton(`${titre} ›`, 'vers-serie', voir) : titre);
+  if (voir) {
+    const lien = bouton(titre, 'vers-serie', voir);
+    lien.append(icone('suite'));
+    nom.append(lien);
+  } else nom.append(titre);
   tete.append(nom, ...(choix ? [choix] : []), el('span', `${fiches.length} épisode${fiches.length > 1 ? 's' : ''}`, 'note'));
   const piste = el('div', '', 'piste');
   piste.append(gauche, bande, droite);
@@ -199,7 +215,7 @@ function ligne(f: Fiche, ouvrir: Ouvrir) {
   const li = el('li');
   const b = bouton('', 'ligne-episode', () => ouvrir(video!));
   const cadre = image('vignette');
-  cadre.append(el('span', '▶', 'jouer'));
+  cadre.append(jouer());
   if (video && f.duree && (f.entame || f.fini)) cadre.append(avance(f));
   const texte = el('span', '', 'description');
   const detail = f.entame ? `Reprendre à ${heure(f.position)} · encore ${Math.max(1, Math.round((f.duree - f.position) / 60))} min`
@@ -288,7 +304,8 @@ function listeEpisodes(fiches: Fiche[], ouvrir: Ouvrir, vedette: Fiche | undefin
 /** Page d'une série : bandeau, choix de la saison, épisodes. */
 function pageSerie(a: Anime, ouvrir: Ouvrir) {
   const blocs: HTMLElement[] = [];
-  const retour = bouton('← Accueil', 'retour-accueil', () => void retourAccueil());
+  const retour = bouton('Accueil', 'retour-accueil', () => void retourAccueil());
+  retour.prepend(icone('retour'));
   retour.title = 'Retour à l’accueil (Échap)';
   blocs.push(retour);
   const vedette = aLaUne([toutes(a)]);
@@ -372,7 +389,9 @@ export async function afficherAccueil(ouvrir: Ouvrir) {
   }
   if (!dossiers().length) {
     const vide = el('div', '', 'vide');
-    vide.append(el('span', '会', 'sceau'), el('h2', 'Rien à regarder pour l’instant'),
+    const kanji = el('span', '会', 'kanji-vide');
+    kanji.lang = 'ja';
+    vide.append(kanji, el('h2', 'Ta vidéothèque commence ici'),
       el('p', 'Ajoute le dossier où tu ranges tes séries, ou ouvre directement une vidéo.', 'note'));
     blocs.push(vide);
   }

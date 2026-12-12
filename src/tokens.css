@@ -1,0 +1,49 @@
+/* Tokens du système de design Kaiwa, communs à Kaiwa, Kaiwa Anime et Kaiwa Scan.
+   Ce fichier est le même dans Kaiwa Anime et Kaiwa Scan : le changer dans les deux. */
+:root {
+  color-scheme: light;
+  --fond: #F6F1E7; --carte: #FBF8F1; --surface-2: #EFE7D6; --trait: #E2D8C2; --trait-fort: #CFC4AB; --encre: #2A2A24; --encre-douce: #5E5A4E;
+  --encre-discrete: #8A8372; --vert: #3F6B4A; --vert-fonce: #2F5A3C; --sur-vert: #FBF8F1; --vert-pale: #E7EEDF; --reussi-fond: #DDEBD3;
+  --reussi-trait: #B9D3A8; --reussi-encre: #1F4A2C; --vermillon: #C8452D; --sur-vermillon: #FBF3E4; --vermillon-texte: #B23A25; --ambre-fond: #F8EBD3;
+  --ambre-trait: #E3C98F; --ambre-encre: #5A3B08; --faux-fond: #F8E3DC; --faux-trait: #E0A99B; --faux-encre: #7A2A19; --voile: rgba(42,42,36,.25);
+  --mot-souligne: var(--encre-discrete); --mot-a-renforcer: var(--vermillon-texte); --mot-vu: var(--vert-pale); --mot-actif: var(--ambre-fond);
+  --video-bandeau: rgba(0,0,0,.72); --video-texte: #FFFFFF; --video-mot-survol: rgba(255,255,255,.22); --video-mot-choisi: #3F6B4A;
+  --savoir-encours: #FFD479; --savoir-vu: #9CCBFF; --savoir-inconnu: #FF9E8A; --savoir-outil: #A9A595; --nature-nom: #2B5C8A; --nature-verbe: #B23A24;
+  --nature-adjectif: #7A3F8F; --nature-adverbe: #8A6510; --nature-particule: #77705F; --nature-tournure: #3F6B4A; --vert-pale-trait: #CFDDC4;
+  --ambre-bouton: #C9922E; --bureau-cadre: #26241D; --bureau-cadre-texte: #F4EFE2; --bureau-voile-haut: rgba(16,15,11,.75);
+  --bureau-voile-bas: rgba(16,15,11,.85); --bureau-survol-sombre: rgba(255,255,255,.14); --bureau-avance: #86BB90; --bureau-avance-textes: #E0A63A;
+  --surligne-inconnu: #FF7A5C; --surligne-encours: #FFC12E; --surligne-vu: #5AA9F5;
+
+  --font-titre: 'Shippori Mincho', 'Hiragino Mincho ProN', serif;
+  --font-texte: 'Zen Maru Gothic', 'Hiragino Maru Gothic ProN', system-ui, sans-serif;
+  --espace-2: 2px; --espace-4: 4px; --espace-6: 6px; --espace-8: 8px; --espace-10: 10px; --espace-12: 12px; --espace-14: 14px; --espace-16: 16px;
+  --espace-18: 18px; --espace-24: 24px; --espace-32: 32px; --rayon-6: 6px; --rayon-10: 10px; --rayon-14: 14px; --rayon-20: 20px; --rayon-16: 16px;
+  --rayon-24: 24px; --rayon-22: 22px; --rayon-26: 26px; --rayon-pilule: 999px; --ombre-levee: 0 6px 14px rgba(107,90,60,.12);
+  --ombre-feuille: 0 -10px 24px rgba(107,90,60,.18); --ombre-popup: 0 10px 26px -12px rgba(0,0,0,.5); --ombre-vert: 0 6px 14px rgba(63,107,74,.12);
+  --ombre-curseur: 0 1px 3px rgba(0,0,0,.25); --duree-appui: 0.12s; --duree-retour: 0.22s; --duree-juste: 0.3s; --duree-progression: 0.45s;
+  --courbe-douce: cubic-bezier(.3,.9,.3,1); --courbe-rebond: cubic-bezier(.3,1.5,.5,1); --duree-entree: 0.45s; --duree-tampon: 0.45s;
+  --duree-feuille: 0.26s; --duree-retourner: 0.6s; --courbe-tampon: cubic-bezier(.3,1.4,.5,1);
+}
+
+/* Thème choisi (src/theme.ts). */
+:root[data-theme=sombre] {
+  color-scheme: dark;
+  --fond: #161A12; --carte: #20261B; --surface-2: #2A3223; --trait: #37402E; --trait-fort: #4B5640; --encre: #EDE8D8; --encre-douce: #B9B49F;
+  --encre-discrete: #8F8B77; --vert: #8DBF8B; --vert-fonce: var(--vert); --sur-vert: #161A12; --vert-pale: #26382A; --reussi-fond: #24402B;
+  --reussi-trait: #4F7F55; --reussi-encre: #CDE8D2; --vermillon: #E0694F; --sur-vermillon: #161A12; --vermillon-texte: #E0694F; --ambre-fond: #3A2F18;
+  --ambre-trait: #6B5A3C; --ambre-encre: #F0D9A8; --faux-fond: #4A2219; --faux-trait: #8A4A3A; --faux-encre: #F2C1B3; --voile: rgba(0,0,0,.5);
+  --nature-nom: #8EC2EE; --nature-verbe: #FF9E8A; --nature-adjectif: #D6A6E8; --nature-adverbe: #E8C46A; --nature-particule: #A9A391;
+  --nature-tournure: #9ED0A8; --vert-pale-trait: #37402E;
+}
+/* Avant que le script ne pose data-theme : pas d'éclair clair au lancement. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+    --fond: #161A12; --carte: #20261B; --surface-2: #2A3223; --trait: #37402E; --trait-fort: #4B5640; --encre: #EDE8D8; --encre-douce: #B9B49F;
+    --encre-discrete: #8F8B77; --vert: #8DBF8B; --vert-fonce: var(--vert); --sur-vert: #161A12; --vert-pale: #26382A; --reussi-fond: #24402B;
+    --reussi-trait: #4F7F55; --reussi-encre: #CDE8D2; --vermillon: #E0694F; --sur-vermillon: #161A12; --vermillon-texte: #E0694F;
+    --ambre-fond: #3A2F18; --ambre-trait: #6B5A3C; --ambre-encre: #F0D9A8; --faux-fond: #4A2219; --faux-trait: #8A4A3A; --faux-encre: #F2C1B3;
+    --voile: rgba(0,0,0,.5); --nature-nom: #8EC2EE; --nature-verbe: #FF9E8A; --nature-adjectif: #D6A6E8; --nature-adverbe: #E8C46A;
+    --nature-particule: #A9A391; --nature-tournure: #9ED0A8; --vert-pale-trait: #37402E;
+  }
+}

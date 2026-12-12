@@ -7,6 +7,8 @@ import { connexion } from './explication';
 import { chercherMiseAJour, versionActuelle } from './miseajour';
 import { $, ecrire, el, lire } from './outils';
 import { legende, preferences, regler, type Furigana } from './preferences';
+import { croix, raccourcis, segments } from './composants';
+import { choisirTheme, theme, type Theme } from './theme';
 import type { Attente, EtatKaiwa } from './types';
 
 interface Suites { dossiers: () => void; affichage: () => void }
@@ -70,9 +72,11 @@ async function compte(zone: HTMLElement) {
   zone.append(actions, el('p', 'Seul « ＋ flashcard » écrit dans Kaiwa, sans jamais écraser une carte existante.', 'note'));
 }
 
-const RACCOURCIS: [string, string][] = [
-  ['Espace', 'Lecture / pause'], ['← →', 'Réplique précédente / suivante'], ['R', 'Réécouter'], ['B', 'Répéter en boucle'], ['S', 'Vitesse'], ['A', 'Flashcard du mot ouvert'], ['K / I', 'Je connais / Ignorer'], ['G', 'Analyser la phrase'],
-  ['T', 'Liste des répliques'], ['P', 'Pause par réplique'], ['M puis V', 'Masquer puis voir le texte'], ['F', 'Plein écran'], ['Échap', 'Fermer'],
+const RACCOURCIS: [string[], string][] = [
+  [['Espace'], 'Lecture / pause'], [['←', '→'], 'Réplique précédente, suivante'], [['R'], 'Réécouter la réplique'], [['B'], 'Répéter en boucle'],
+  [['S'], 'Vitesse'], [['P'], 'Pause après chaque réplique'], [['M', 'V'], 'Masquer les sous-titres, les voir un instant'],
+  [['G'], 'Analyser la phrase'], [['T'], 'Liste des répliques'], [['A'], 'Ajouter le mot ouvert aux cartes'], [['K', 'I'], 'Je connais le mot, l’ignorer'],
+  [['F'], 'Plein écran'], [['Échap'], 'Fermer la fiche, le panneau, puis revenir aux épisodes'],
 ];
 
 async function transcription(zone: HTMLElement) {
@@ -166,9 +170,7 @@ export async function ouvrirParametres(suites: Suites) {
   };
 
   const tete = el('div', '', 'tete');
-  const croix = bouton('×', () => dialogue.close());
-  croix.title = 'Fermer (Échap)';
-  tete.append(el('h2', 'Paramètres'), croix);
+  tete.append(el('h2', 'Paramètres'), croix(() => dialogue.close()));
 
   const zoneJimaku = el('div', '', 'ia');
   const zoneExtension = el('div', '', 'ia');
@@ -197,16 +199,10 @@ export async function ouvrirParametres(suites: Suites) {
   };
   majDossiers();
 
-  const raccourcis = el('dl');
-  for (const [touche, effet] of RACCOURCIS) raccourcis.append(el('dt', touche), el('dd', effet));
-
   dialogue.replaceChildren(
     tete,
     section('Compte Kaiwa', zoneCompte),
-    section('Transcription (Whisper)', zoneModele),
-    section('Mise à jour', zoneMiseAJour),
-    section('Extension Chrome', zoneExtension),
-    section('Sous-titres Jimaku', zoneJimaku),
+    section('Apparence', segments<Theme>('Apparence', theme(), [['auto', 'Auto'], ['clair', 'Clair'], ['sombre', 'Sombre']], choisirTheme)),
     section('Sous-titres',
       selection<Furigana>('Furigana', p.furigana, [['inconnus', 'Kanji pas encore validés'], ['toujours', 'Tous les kanji'], ['jamais', 'Aucun']],
         affichage<Furigana>((v) => regler('furigana', v))),
@@ -219,13 +215,17 @@ export async function ouvrirParametres(suites: Suites) {
       coche('Pause après chaque réplique', lire('mode-pause', false), affichage<boolean>((v) => ecrire('mode-pause', v))),
       coche('Masquer le texte (V pour voir)', lire('mode-masque', false), affichage<boolean>((v) => ecrire('mode-masque', v))),
     ),
+    section('Transcription (Whisper)', zoneModele),
+    section('Sous-titres Jimaku', zoneJimaku),
+    section('Extension Chrome', zoneExtension),
     section('Dossiers', liste, bouton('Ajouter un dossier', () => void open({ directory: true }).then((d) => {
       if (!d) return;
       ajouterDossier(d);
       majDossiers();
       suites.dossiers();
     })), diagnostic(dossiers)),
-    section('Raccourcis du lecteur', raccourcis),
+    section('Mise à jour', zoneMiseAJour),
+    section('Raccourcis du lecteur', raccourcis(RACCOURCIS)),
   );
   if (!abonne) {
     abonne = true;

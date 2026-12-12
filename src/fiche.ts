@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { ajout, type Occurrence } from './ajout';
+import { croix } from './composants';
 import { choisir } from './marques';
 import { el } from './outils';
 import type { Entree, Mot, Resultat, Sens } from './types';
@@ -53,11 +54,7 @@ export async function remplirFiche(fiche: HTMLElement, mot: Mot, fermer: () => v
   h.lang = 'ja';
   titre.append(h);
   if (mot.lecture && mot.lecture !== mot.texte) titre.append(el('p', mot.lecture, 'lecture'));
-  const croix = el('button', '×');
-  croix.type = 'button';
-  croix.title = 'Fermer (Échap)';
-  croix.addEventListener('click', fermer);
-  tete.append(titre, croix);
+  tete.append(titre, croix(fermer));
 
   const nature = NATURES[mot.nature] ?? mot.nature;
   fiche.replaceChildren(tete, el('p', base !== mot.texte ? `${nature} · forme du dictionnaire : ${base}` : nature, 'forme'));

@@ -236,8 +236,9 @@ function fermerExterne() {
 }
 
 function fermerPanneau() {
-  if (!onglet) return false;
-  ancrer(null);
+  if (externe) fermerExterne();
+  else if (onglet) ancrer(null);
+  else return false;
   return true;
 }
 
@@ -674,6 +675,9 @@ export function fermerVideo() {
   document.title = 'Kaiwa Anime';
 }
 
+/** Revient aux épisodes ; défini par `initialiser`. */
+let quitter = () => {};
+
 /** Raccourci d'un bouton de la fiche ouverte. */
 function dansFiche(selecteur: string) {
   if (!fiche.hidden) fiche.querySelector<HTMLButtonElement>(selecteur)?.click();
@@ -695,14 +699,16 @@ export const touches: Record<string, () => void> = {
   m: basculerMasque,
   v: reveler,
   f: () => void pleinEcran(),
-  // Échap ferme ce qui est ouvert, du plus proche au plus large : fiche, panneau, plein écran.
+  // Échap recule d'un pas : fiche, panneau, plein écran, puis la liste des épisodes.
   Escape: () => {
-    if (!fermerMenu() && !fermerFiche(true) && !fermerPanneau()) void pleinEcran(false);
+    if (fermerMenu() || fermerFiche(true) || fermerPanneau()) return;
+    void getCurrentWindow().isFullscreen().then((plein) => { if (plein) void pleinEcran(false); else quitter(); });
   },
 };
 
 export function initialiser(retour: () => void) {
-  $('retour').addEventListener('click', () => { fermerVideo(); retour(); });
+  quitter = () => { fermerVideo(); retour(); };
+  $('retour').addEventListener('click', () => quitter());
   $('lecture').addEventListener('click', basculer);
   $('prec').addEventListener('click', touches.ArrowLeft);
   $('suiv').addEventListener('click', touches.ArrowRight);

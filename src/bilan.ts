@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { croix } from './composants';
 import { $, el, lireReprise } from './outils';
 import { LIBELLES, preferences } from './preferences';
 import type { Bilan, Savoir } from './types';
@@ -30,11 +31,7 @@ export async function afficherBilan(titre: string, video: string, ouvrir: (video
   const dialogue = $<HTMLDialogElement>('bilan');
   const numero = ++demande;
   const tete = el('div', '', 'tete');
-  const croix = el('button', '×');
-  croix.type = 'button';
-  croix.title = 'Fermer (Échap)';
-  croix.addEventListener('click', () => dialogue.close());
-  tete.append(el('h2', titre), croix);
+  tete.append(el('h2', titre), croix(() => dialogue.close()));
   const attente = el('p', 'Lecture des sous-titres…', 'note');
   dialogue.replaceChildren(tete, attente);
   dialogue.showModal();
