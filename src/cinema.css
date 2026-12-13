@@ -127,7 +127,7 @@ button.range-objet.sorti .objet { transform: perspective(1500px) translateY(-40p
 .jaquette::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(10,12,8,.62), rgba(10,12,8,.05) 45%, rgba(10,12,8,.6)); }
 .jaquette::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
   background: linear-gradient(90deg, rgba(0,0,0,.45), transparent 7%), linear-gradient(115deg, rgba(255,255,255,.26) 0, rgba(255,255,255,0) 32%, transparent 70%, rgba(255,255,255,.08) 100%); }
-.jaquette .titre-jaquette { position: absolute; z-index: 1; inset: 9% 9% auto 12%; text-align: left; font: 700 min(var(--corps-jaquette, 20px), calc(130cqw / var(--long, 1)))/1.15 var(--font-titre); text-shadow: 0 2px 12px rgba(0,0,0,.55); overflow-wrap: anywhere; }
+.jaquette .titre-jaquette { position: absolute; z-index: 1; inset: 9% 9% auto 12%; text-align: left; font: 700 min(var(--corps-jaquette, 20px), calc(112cqw / var(--long, 1)))/1.15 var(--font-titre); text-shadow: 0 2px 12px rgba(0,0,0,.55); overflow-wrap: anywhere; }
 .jaquette .titre-jaquette.vertical { right: auto; max-height: 80%; writing-mode: vertical-rl; letter-spacing: .12em; }
 .jaquette .numero-jaquette { position: absolute; z-index: 1; right: 8%; bottom: 6%; font: 700 calc(var(--corps-jaquette, 20px) * .6)/1.2 var(--font-titre); text-shadow: 0 1px 6px rgba(0,0,0,.6); }
 
@@ -201,7 +201,7 @@ dialog.bilan { width: min(760px, 94vw); padding: 0 34px 30px; }
 dialog.bilan > * + * { margin-top: 20px; }
 dialog.bilan .banniere { position: relative; height: 150px; margin: 0 -34px -60px; overflow: hidden; background: var(--art, var(--surface-2)); -webkit-mask-image: linear-gradient(#000 25%, transparent); mask-image: linear-gradient(#000 25%, transparent); }
 /* Les boutons restent visibles quand la liste dépasse la fenêtre. */
-dialog.bilan .gros-boutons { position: sticky; bottom: -30px; z-index: 1; margin-inline: -34px; padding: 14px 34px 18px; background: color-mix(in srgb, var(--carte) 92%, transparent); border-top: 1px solid var(--trait); }
+dialog.bilan .gros-boutons { position: sticky; bottom: -30px; z-index: 1; margin-inline: -34px; padding: 14px 34px 18px; background: var(--carte); border-top: 1px solid var(--trait); }
 dialog.bilan .banniere img { width: 100%; height: 100%; object-fit: cover; }
 dialog.bilan .tete { position: relative; align-items: center; gap: 14px; }
 dialog.bilan .tete > div { flex: 1; min-width: 0; }
