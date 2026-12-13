@@ -9,7 +9,8 @@ export interface Occurrence { phrase: string; episode: string; temps: number }
 /** Le mot tel qu'il sera sur la carte (forme du dictionnaire). */
 export interface Cible { jp: string; suru: boolean; boite: number | null }
 
-const jour = () => {
+/** La date du jour sur cette machine, comme Kaiwa l'attend. */
+export const jour = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
@@ -64,7 +65,7 @@ export function ajout(entree: Entree, cible: Cible, ou: Occurrence, place: () =>
 
   // Mot qui a déjà sa carte : rien à saisir, son sens ne sera pas modifié.
   const existe = cible.boite !== null;
-  const bouton = el('button', existe ? '＋ Ajouter la phrase à la carte' : '＋ flashcard');
+  const bouton = el('button', existe ? '＋ Ajouter la phrase à la carte' : '＋ Flashcard · A', existe ? '' : 'principal');
   bouton.type = 'button';
   bouton.title = 'Raccourci : A';
   bouton.addEventListener('click', () => {

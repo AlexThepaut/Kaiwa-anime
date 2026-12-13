@@ -7,7 +7,8 @@ import '@fontsource/zen-maru-gothic/700.css';
 import '@fontsource/shippori-mincho/700.css';
 import './tokens.css';
 import './style.css';
-import { afficherAccueil, ajouterDossier, retourAccueil } from './accueil';
+import './cinema.css';
+import { afficherAccueil, ajouterDossier, brancherAccueil, retourAccueil } from './accueil';
 import { quandConnaissancesChangent, synchroniser } from './connaissances';
 import { suivreTaches } from './taches';
 import { appliquerPreferences, choisirSousTitres, initialiser, ouvrirVideo, recolorer, touches, videoOuverte } from './lecteur';
@@ -36,6 +37,7 @@ async function ajouter(dossier: string) {
 
 suivreTheme();
 for (const d of document.querySelectorAll('dialog')) fermerAuVoile(d);
+brancherAccueil();
 initialiser(accueil);
 void suivreTaches();
 // Le décodage du HEVC et de l'AV1 dépend de la machine : sans lui, l'app réencode au lieu de recopier.
@@ -66,6 +68,8 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !document.querySelector('dialog[open]') && retourAccueil()) e.preventDefault();
     return;
   }
+  // Une fenêtre ouverte par-dessus la vidéo garde ses propres touches.
+  if (document.querySelector('dialog[open]')) return;
   if (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.key !== 'Escape') return;
   const action = touches[e.key.length === 1 ? e.key.toLowerCase() : e.key];
   if (!action) return;

@@ -57,9 +57,18 @@ export async function remplirFiche(fiche: HTMLElement, mot: Mot, fermer: () => v
   tete.append(titre, croix(fermer));
 
   const nature = NATURES[mot.nature] ?? mot.nature;
-  fiche.replaceChildren(tete, el('p', base !== mot.texte ? `${nature} · forme du dictionnaire : ${base}` : nature, 'forme'));
+  const pilules = el('p', '', 'pilules-mot');
+  pilules.append(el('span', nature, 'nature'));
   const su = savoir(mot);
-  if (su) fiche.append(el('p', su, `forme savoir ${mot.etat}`));
+  if (su) pilules.append(el('span', su, `savoir ${mot.etat}`));
+  fiche.replaceChildren(tete, pilules);
+  if (base !== mot.texte) {
+    const p = el('p', 'Forme du dictionnaire : ', 'forme');
+    const jp = el('span', base);
+    jp.lang = 'ja';
+    p.append(jp);
+    fiche.append(p);
+  }
   const choix = choisir(mot, place);
   if (choix) fiche.append(choix);
   if (mot.sens_kaiwa) fiche.append(el('p', `Dans Kaiwa : ${mot.sens_kaiwa}`));

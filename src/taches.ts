@@ -1,7 +1,7 @@
 /* Préparation des épisodes (conversion des MKV, transcription) : suivi et bandeau discret. */
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
-import { $, ecrire, el, nomDe } from './outils';
+import { $, ecrire, el, titreFichier } from './outils';
 
 export type Transcrire = 'non' | 'si-absent' | 'toujours';
 export interface DemandeIa { tier: string; limite: number | null; sous_titres: string | null }
@@ -51,8 +51,6 @@ export const attendre = (video: string) => new Promise<Fin>((resoudre) => {
   fins.push(guetter);
 });
 
-const titre = (video: string) => nomDe(video).replace(/\.[^.]+$/, '').replace(/[\[({][^\])}]*[\])}]/g, '').trim() || nomDe(video);
-
 function bouton(texte: string, action: () => void) {
   const b = el('button', texte);
   b.type = 'button';
@@ -69,7 +67,7 @@ function dessiner() {
     bandeau.replaceChildren(el('span', echec || info, echec ? 'erreur' : ''), bouton('Fermer', () => { echec = ''; info = ''; dessiner(); }));
     return;
   }
-  const texte = el('span', `${avancement(c.video)} · ${titre(c.video)}${etat.attente.length ? ` (${etat.attente.length} en attente)` : ''}`);
+  const texte = el('span', `${avancement(c.video)} · ${titreFichier(c.video)}${etat.attente.length ? ` (${etat.attente.length} en attente)` : ''}`);
   const barre = el('progress');
   barre.max = 1;
   barre.value = c.fraction;
@@ -87,13 +85,13 @@ function recevoir(nouveau: Taches) {
 export async function suivreTaches() {
   await listen<Taches>('taches', (e) => recevoir(e.payload));
   await listen<Fin>('tache-finie', (e) => {
-    if (e.payload.erreur) echec = `${titre(e.payload.video)} : ${e.payload.erreur}`;
+    if (e.payload.erreur) echec = `${titreFichier(e.payload.video)} : ${e.payload.erreur}`;
     const ia = e.payload.ia;
     if (ia) {
       // Le coût mesuré sert d'estimation la prochaine fois.
       if (ia.cout !== null && ia.faites > 0) ecrire(`ia-cout-ligne:${ia.tier}`, ia.cout / ia.faites);
       const cout = ia.cout === null ? '' : `, ${ia.cout.toFixed(ia.cout < 0.1 ? 3 : 2).replace('.', ',')} $`;
-      info = `${titre(e.payload.video)} : ${ia.faites} répliques expliquées${cout}${ia.interrompu ? ` — interrompu : ${ia.interrompu}` : ''}.`;
+      info = `${titreFichier(e.payload.video)} : ${ia.faites} répliques expliquées${cout}${ia.interrompu ? ` — interrompu : ${ia.interrompu}` : ''}.`;
     }
     dessiner();
     [...fins].forEach((f) => f(e.payload));

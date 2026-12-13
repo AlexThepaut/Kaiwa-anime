@@ -341,16 +341,23 @@ fn connaissances(kaiwa: &Kaiwa, outils: &Outils, seuil: u8) -> Result<Option<Con
     Ok(Some(Connaissances::construire(&i, seuil).avec_marques(kaiwa.marques()).avec_expressions(&outils.analyseur, &dico)))
 }
 
+struct Compte {
+    etat: Savoir,
+    fois: usize,
+    /// Rang de la première réplique qui emploie le mot.
+    premiere: usize,
+}
+
 /// Compte les mots d'un épisode par forme et nature (particules et mots non colorés exclus).
-fn compter(outils: &Outils, savoir: &Connaissances, repliques: &[sous_titres::Replique]) -> Result<HashMap<(String, String), (Savoir, usize)>, String> {
+fn compter(outils: &Outils, savoir: &Connaissances, repliques: &[sous_titres::Replique]) -> Result<HashMap<(String, String), Compte>, String> {
     let dico = outils.dico.lock().map_err(|e| e.to_string())?;
-    let mut compte: HashMap<(String, String), (Savoir, usize)> = HashMap::new();
-    for r in repliques {
+    let mut compte: HashMap<(String, String), Compte> = HashMap::new();
+    for (rang, r) in repliques.iter().enumerate() {
         for ligne in r.texte.lines() {
             for mot in savoir.regrouper(outils.analyseur.analyser(ligne, &|f| dico.existe(f))?) {
                 let Some(su) = savoir.etat(&mot, &dico).filter(|s| s.etat != Savoir::Outil) else { continue };
                 let base = if mot.suru { format!("{}する", mot.base) } else { mot.base };
-                compte.entry((base, mot.nature)).or_insert((su.etat, 0)).1 += 1;
+                compte.entry((base, mot.nature)).or_insert(Compte { etat: su.etat, fois: 0, premiere: rang }).fois += 1;
             }
         }
     }
@@ -431,6 +438,11 @@ struct MotBilan {
     sens: Option<Sens>,
     etat: Savoir,
     fois: usize,
+    /// Écritures en kanji de l'entrée : servent à reconnaître une carte existante.
+    formes: Vec<String>,
+    /// Première réplique qui emploie le mot, et son début en secondes.
+    phrase: String,
+    temps: f64,
 }
 
 #[derive(Serialize)]
@@ -441,11 +453,18 @@ struct Bilan {
     encours: usize,
     vus: usize,
     inconnus: usize,
+    /// Mots distincts de l'épisode, et ceux qui ne sont ni en carte ni en leçon.
+    differents: usize,
+    nouveaux: usize,
     /// Mots pas encore connus, les plus fréquents d'abord.
     mots: Vec<MotBilan>,
 }
 
-/// Aperçu du vocabulaire d'un épisode avant de le regarder.
+fn nouveaux(compte: &HashMap<(String, String), Compte>) -> usize {
+    compte.values().filter(|v| v.etat == Savoir::Inconnu).count()
+}
+
+/// Vocabulaire d'un épisode, avant de le regarder ou une fois fini.
 #[tauri::command(async)]
 fn bilan(outils: State<Outils>, kaiwa: State<Kaiwa>, video: PathBuf, choisis: Option<PathBuf>, seuil: u8) -> Result<Bilan, String> {
     let chemin = choisis
@@ -456,20 +475,32 @@ fn bilan(outils: State<Outils>, kaiwa: State<Kaiwa>, video: PathBuf, choisis: Op
     let repliques = repliques(&chemin)?;
     let compte = compter(&outils, &savoir, &repliques)?;
     let dico = outils.dico.lock().map_err(|e| e.to_string())?;
-    let de = |e: Savoir| compte.values().filter(|v| v.0 == e).map(|v| v.1).sum::<usize>();
+    let de = |e: Savoir| compte.values().filter(|v| v.etat == e).map(|v| v.fois).sum::<usize>();
     let (connus, encours, vus, inconnus) = (de(Savoir::Connu), de(Savoir::EnCours), de(Savoir::Vu), de(Savoir::Inconnu));
-    let mut restants: Vec<_> = compte.into_iter().filter(|(_, v)| v.0 != Savoir::Connu).collect();
-    restants.sort_by(|a, b| b.1 .1.cmp(&a.1 .1).then_with(|| a.0.cmp(&b.0)));
+    let (differents, nouveaux) = (compte.len(), nouveaux(&compte));
+    let mut restants: Vec<_> = compte.into_iter().filter(|(_, v)| v.etat != Savoir::Connu).collect();
+    restants.sort_by(|a, b| b.1.fois.cmp(&a.1.fois).then_with(|| a.0.cmp(&b.0)));
     let mots = restants
         .into_iter()
-        .map(|((base, nature), (etat, fois))| {
-            let forme = base.strip_suffix("する").filter(|r| !r.is_empty()).unwrap_or(&base);
+        .map(|((base, nature), Compte { etat, fois, premiere })| {
+            let radical = base.strip_suffix("する").filter(|r| !r.is_empty());
+            let forme = radical.unwrap_or(&base);
             let entree = dico.chercher(forme, &nature, "")?.into_iter().next();
-            let lecture = entree.as_ref().and_then(|e| e.kana.first()).filter(|k| **k != forme).cloned().unwrap_or_default();
-            Ok(MotBilan { sens: entree.as_ref().and_then(premier_sens), base, lecture, etat, fois })
+            let lecture = entree.as_ref().and_then(|e| e.kana.first()).filter(|k| **k != forme).map(|k| if radical.is_some() { format!("{k}する") } else { k.clone() }).unwrap_or_default();
+            let replique = &repliques[premiere];
+            Ok(MotBilan {
+                sens: entree.as_ref().and_then(premier_sens),
+                formes: entree.map(|e| e.kanji).unwrap_or_default(),
+                phrase: replique.texte.split('\n').collect::<Vec<_>>().join(" "),
+                temps: replique.debut,
+                base,
+                lecture,
+                etat,
+                fois,
+            })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    Ok(Bilan { total: connus + encours + vus + inconnus, connus, encours, vus, inconnus, mots })
+    Ok(Bilan { total: connus + encours + vus + inconnus, connus, encours, vus, inconnus, differents, nouveaux, mots })
 }
 
 #[tauri::command]
@@ -547,6 +578,8 @@ struct Part {
     /// Pourcentages des mots de l'épisode.
     connus: u8,
     familiers: u8,
+    /// Mots distincts qui ne sont ni en carte ni en leçon.
+    nouveaux: usize,
 }
 
 #[derive(serde::Deserialize)]
@@ -565,12 +598,12 @@ fn parts(outils: State<Outils>, kaiwa: State<Kaiwa>, episodes: Vec<Episode>, seu
             let Some(chemin) = e.choisis.filter(|p| p.is_file()).or_else(|| candidats(&e.video).into_iter().next()) else { return Ok(None) };
             let Ok(repliques) = repliques(&chemin) else { return Ok(None) };
             let compte = compter(&outils, &savoir, &repliques)?;
-            let total: usize = compte.values().map(|v| v.1).sum();
+            let total: usize = compte.values().map(|v| v.fois).sum();
             if total == 0 {
                 return Ok(None);
             }
-            let part = |garder: &dyn Fn(Savoir) -> bool| (compte.values().filter(|v| garder(v.0)).map(|v| v.1).sum::<usize>() * 100 / total) as u8;
-            Ok(Some(Part { connus: part(&|e| e == Savoir::Connu), familiers: part(&|e| matches!(e, Savoir::EnCours | Savoir::Vu)) }))
+            let part = |garder: &dyn Fn(Savoir) -> bool| (compte.values().filter(|v| garder(v.etat)).map(|v| v.fois).sum::<usize>() * 100 / total) as u8;
+            Ok(Some(Part { connus: part(&|e| e == Savoir::Connu), familiers: part(&|e| matches!(e, Savoir::EnCours | Savoir::Vu)), nouveaux: nouveaux(&compte) }))
         })
         .collect()
 }

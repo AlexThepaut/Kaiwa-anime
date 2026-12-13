@@ -9,6 +9,7 @@ const TRACES = {
   retour: 'M15 5l-7 7 7 7',
   suite: 'M9 5l7 7-7 7',
   lire: 'M8 5l11 7-11 7z',
+  coche: 'M5 12.5l4.5 4.5L19 7.5',
 };
 
 export function icone(nom: keyof typeof TRACES) {
@@ -66,7 +67,79 @@ export function raccourcis(liste: [string[], string][]) {
   for (const [touches, effet] of liste) {
     const dt = el('dt');
     dt.append(...touches.map((t) => el('kbd', t)));
-    dl.append(dt, el('dd', effet));
+    const ligne = el('div');
+    ligne.append(dt, el('dd', effet));
+    dl.append(ligne);
   }
   return dl;
+}
+
+/** Le tampon vermillon de l'app : 映 pour Anime, 読 pour Scan. */
+export function tampon(kanji: string) {
+  const t = el('span', kanji, 'tampon');
+  t.lang = 'ja';
+  t.setAttribute('aria-hidden', 'true');
+  return t;
+}
+
+/** Anneau rempli à `part` %, avec un texte facultatif au centre. */
+export function anneau(part: number, texte = '') {
+  const a = el('span', '', 'anneau');
+  a.style.setProperty('--part', `${Math.max(0, Math.min(100, part))}%`);
+  a.append(el('span', texte));
+  if (!texte) a.setAttribute('aria-hidden', 'true');
+  return a;
+}
+
+/** Petit décor au bout d'une étagère : une plante, une lanterne ou des livres posés, à tour de rôle. */
+export function decor(rang: number) {
+  const nom = ['plante', 'lanterne', 'pile'][rang % 3];
+  const d = el('span', '', `decor ${nom}`);
+  d.setAttribute('aria-hidden', 'true');
+  d.append(...(nom === 'pile' ? [el('i'), el('i'), el('i'), el('i')] : [el('i'), el('i'), el('i')]));
+  return d;
+}
+
+export interface Volet { nom: string; contenu: HTMLElement[] }
+
+/** Fenêtre à sommaire : les sections à gauche, celle choisie à droite. */
+export function volets(titre: string, kanji: string, sections: Volet[], fermer: () => void) {
+  const cadre = el('div', '', 'volets');
+  const sommaire = el('nav');
+  sommaire.setAttribute('aria-label', 'Sections');
+  const tete = el('div', '', 'tete-volets');
+  tete.append(tampon(kanji), el('span', titre));
+  const page = el('div', '', 'volet');
+  const entete = el('div', '', 'tete');
+  const nom = el('h2');
+  entete.append(nom, croix(fermer));
+  const corps = el('div', '', 'corps-volet');
+  page.append(entete, corps);
+  const montrer = (choisie: Volet, bouton: HTMLElement) => {
+    nom.textContent = choisie.nom;
+    corps.replaceChildren(...choisie.contenu);
+    corps.scrollTop = 0;
+    for (const b of sommaire.querySelectorAll('button')) b.setAttribute('aria-current', b === bouton ? 'page' : 'false');
+  };
+  sommaire.append(tete, ...sections.map((s) => {
+    const b = el('button', s.nom);
+    b.type = 'button';
+    b.addEventListener('click', () => montrer(s, b));
+    return b;
+  }));
+  montrer(sections[0], sommaire.querySelector('button')!);
+  cadre.append(sommaire, page);
+  return cadre;
+}
+
+/** Bloc d'un réglage à brancher : nom, état en pastille, contenu. */
+export function cartouche(nom: string, ...contenu: HTMLElement[]) {
+  const bloc = el('div', '', 'cartouche');
+  const tete = el('div', '', 'tete-cartouche');
+  const etat = el('span', '', 'etat');
+  tete.append(el('strong', nom), etat);
+  bloc.append(tete, ...contenu);
+  /** `bon` : vert ; sinon ambre, quelque chose reste à faire. */
+  const dire = (texte: string, bon: boolean) => { etat.textContent = texte; etat.classList.toggle('a-faire', !bon); };
+  return { bloc, dire };
 }

@@ -6,6 +6,7 @@ import '@fontsource/zen-maru-gothic/700.css';
 import '@fontsource/shippori-mincho/700.css';
 import './tokens.css';
 import './style.css';
+import './cinema.css';
 import { quandConnaissancesChangent } from './connaissances';
 import { quandDemandeIA } from './explication';
 import { $, el } from './outils';
