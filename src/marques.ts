@@ -43,7 +43,7 @@ export function choisir(mot: Mot, place: () => void): HTMLElement | null {
       );
     } else {
       zone.replaceChildren(
-        bouton('Je connais', 'connu', 'Compter ce mot comme connu, dans l’app seulement (K)'),
+        bouton('Je le connais', 'connu', 'Compter ce mot comme connu, dans l’app seulement (K)'),
         bouton('Ignorer', 'ignore', 'Ne plus colorer ce mot, par exemple un nom (I)'),
       );
     }

@@ -30,8 +30,7 @@ export const LIBELLES: Record<Exclude<Savoir, 'outil'>, string> = {
   connu: 'Connu', encours: 'En cours', vu: 'Vu en leçon', inconnu: 'Inconnu',
 };
 
-/** Pastilles expliquant les couleurs, sur fond sombre comme le sous-titre. */
+/** Ce que veut dire le trait sous chaque mot du sous-titre. */
 export const legende = () => [
-  ...Object.entries(LIBELLES).map(([etat, nom]) => el('span', nom, `e-${etat}`)),
-  el('span', 'Particule', 'e-outil'),
+  el('span', 'nouveau', 'e-inconnu'), el('span', 'en cours', 'e-encours'), el('span', 'vu en leçon', 'e-vu'), el('span', 'sans trait : connu'),
 ];

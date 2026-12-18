@@ -3,14 +3,18 @@ import { ancrage, choisirPosition, installerPoignee, position, type Position } f
 import { duPanneau, fermerFenetre, ouvrirFenetre, versPanneau, type OngletDetache } from './pont';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { open } from '@tauri-apps/plugin-dialog';
+import { episodeDe } from './accueil';
+import { afficherBilan } from './bilan';
+import { cibleDe, motsNouveaux, partsDe } from './episodes';
 import { remplirFiche } from './fiche';
-import { $, ecrire, ecrireReprise, el, lire, lireReprise, nomDe } from './outils';
+import { $, ecrire, ecrireReprise, el, lire, lireReprise, nomDe, titreFichier } from './outils';
 import { quandDemandeIA } from './explication';
 import { afficherPhrase } from './phrase';
 import { afficherMot, legende, preferences, regler as preferer, type Furigana } from './preferences';
 import { aLInstant, derniereCommencee, heure, laPlusProche, precedente, suivante } from './repliques';
 import { proposerExplications } from './ia';
 import { attendre, avancement, preparer, quandTacheFinie, quandTachesChangent } from './taches';
+import { vignette } from './vignettes';
 import type { Candidat, Contexte, Ligne, Mot, Ouverture } from './types';
 
 const video = $<HTMLVideoElement>('video');
@@ -26,6 +30,8 @@ const volume = $<HTMLInputElement>('volume');
 const taille = $<HTMLInputElement>('taille');
 
 let cheminVideo = '';
+/** Titre tiré du fichier : repère du cache de l'IA et des cartes, quel que soit le titre affiché. */
+let nomVideo = '';
 let lignes: Ligne[] = [];
 let decalage = 0; // secondes ajoutées aux temps des sous-titres
 let affichees = '';
@@ -157,7 +163,7 @@ function ouvrirFiche(mot: Mot, ancre: HTMLElement) {
   const replique = aLInstant(lignes, maintenant()).find((l) => l.lignes.some((m) => m.includes(mot)));
   const ou = replique && {
     phrase: replique.texte.split('\n').join(' '),
-    episode: $('titre').textContent ?? '',
+    episode: nomVideo,
     temps: Math.max(0, replique.debut + decalage),
   };
   void remplirFiche(fiche, mot, () => fermerFiche(true), () => placerFiche(ancre), ou);
@@ -199,7 +205,7 @@ function ancrer(vue: Onglet | null) {
 
 function envoyerTout() {
   if (!externe) return;
-  versPanneau('titre', $('titre').textContent ?? '');
+  versPanneau('titre', nomVideo);
   versPanneau('onglet', externe);
   versPanneau('lignes', lignesDetachees());
   versPanneau('masque', masque);
@@ -236,8 +242,9 @@ function fermerExterne() {
 }
 
 function fermerPanneau() {
-  if (!onglet) return false;
-  ancrer(null);
+  if (externe) fermerExterne();
+  else if (onglet) ancrer(null);
+  else return false;
   return true;
 }
 
@@ -297,7 +304,8 @@ function remplirAnalyse() {
   const dernier = lignes.indexOf(cible[cible.length - 1]);
   const textes = (l: Ligne[]) => l.map((x) => x.texte);
   contexte = {
-    serie: $('titre').textContent ?? '',
+    repere: `Réplique ${premier + 1} · ${heure(Math.max(0, cible[0].debut + decalage))}`,
+    serie: nomVideo,
     avant: textes(lignes.slice(Math.max(0, premier - 2), premier)),
     phrase: textes(cible).join('\n'),
     apres: textes(lignes.slice(dernier + 1, dernier + 3)),
@@ -356,6 +364,8 @@ function surligner() {
 /* ---- Lecture ---- */
 function majBarre() {
   barre.value = String(video.currentTime);
+  barre.parentElement!.style.setProperty('--part', String(video.duration ? video.currentTime / video.duration : 0));
+  $('bulle-temps').textContent = heure(video.currentTime);
   $('temps').textContent = `${heure(video.currentTime)} / ${heure(video.duration || 0)}`;
 }
 
@@ -584,6 +594,35 @@ function proposerTout(candidats: Candidat[]) {
   }
 }
 
+/** Titre en haut de l'image, et rappel de l'épisode en tête du panneau. */
+function presenter(chemin: string) {
+  const f = episodeDe(chemin)?.fiche;
+  $('titre').textContent = f?.anime ?? nomVideo;
+  $('episode').textContent = f ? (f.serie === f.anime ? f.episode.titre : `${f.serie.slice(f.anime.length + 3)} · ${f.episode.titre}`) : '';
+  const rappel = $('rappel');
+  const image = el('span', '', `mini-jaquette teinte-${f?.teinte ?? 0}`);
+  const img = el('img');
+  img.alt = '';
+  img.hidden = true;
+  image.append(img);
+  vignette(image, chemin);
+  const texte = el('div');
+  const savoir = el('small');
+  texte.append(el('strong', f ? `${f.anime} · ${f.episode.titre}` : nomVideo), savoir);
+  rappel.replaceChildren(image, texte);
+  if (f) void partsDe([f]).then(([part]) => {
+    if (part) savoir.textContent = `${part.connus} % des mots connus · ${motsNouveaux(part.nouveaux)}`;
+  });
+}
+
+/** Générique passé : ce que l'épisode a apporté, et le suivant. */
+function terminer() {
+  if (!cheminVideo || repeter) return;
+  const trouve = episodeDe(cheminVideo);
+  const cible = trouve ? cibleDe(trouve.fiche) : { video: cheminVideo, serie: nomVideo, titre: nomVideo, teinte: 0 };
+  void afficherBilan({ ...cible, fini: true, suivant: trouve?.suivant }, (v) => void ouvrirVideo(v).catch((e) => dire(String(e))));
+}
+
 export async function ouvrirVideo(chemin: string) {
   enregistrer();
   demandee = chemin;
@@ -596,15 +635,17 @@ export async function ouvrirVideo(chemin: string) {
   dessiner(true);
   $('accueil').hidden = true;
   $('lecteur').hidden = false;
+  // L'avancement des préparations se range dans la barre du haut, hors des commandes.
+  $('haut').append($('taches'));
   fiche.hidden = true;
   analysee = -1;
   contexte = null;
   vuePhrase.replaceChildren();
   ancrer(null);
-  const nom = nomDe(chemin);
-  $('titre').textContent = nom.replace(/\.[^.]+$/, '').replace(/[\[({][^\])}]*[\])}]/g, '').trim() || nom;
-  if (externe) versPanneau('titre', $('titre').textContent ?? '');
-  document.title = `${$('titre').textContent} · Kaiwa Anime`;
+  nomVideo = titreFichier(chemin);
+  presenter(chemin);
+  if (externe) versPanneau('titre', nomVideo);
+  document.title = `${nomVideo} · Kaiwa Anime`;
   reveiller();
 
   if (!ouverture.lecture) {
@@ -670,9 +711,13 @@ export function fermerVideo() {
   dessiner(true);
   void pleinEcran(false);
   $('lecteur').hidden = true;
+  $('lecteur').after($('taches'));
   $('accueil').hidden = false;
   document.title = 'Kaiwa Anime';
 }
+
+/** Revient aux épisodes ; défini par `initialiser`. */
+let quitter = () => {};
 
 /** Raccourci d'un bouton de la fiche ouverte. */
 function dansFiche(selecteur: string) {
@@ -695,14 +740,16 @@ export const touches: Record<string, () => void> = {
   m: basculerMasque,
   v: reveler,
   f: () => void pleinEcran(),
-  // Échap ferme ce qui est ouvert, du plus proche au plus large : fiche, panneau, plein écran.
+  // Échap recule d'un pas : fiche, panneau, plein écran, puis la liste des épisodes.
   Escape: () => {
-    if (!fermerMenu() && !fermerFiche(true) && !fermerPanneau()) void pleinEcran(false);
+    if (fermerMenu() || fermerFiche(true) || fermerPanneau()) return;
+    void getCurrentWindow().isFullscreen().then((plein) => { if (plein) void pleinEcran(false); else quitter(); });
   },
 };
 
 export function initialiser(retour: () => void) {
-  $('retour').addEventListener('click', () => { fermerVideo(); retour(); });
+  quitter = () => { fermerVideo(); retour(); };
+  $('retour').addEventListener('click', () => quitter());
   $('lecture').addEventListener('click', basculer);
   $('prec').addEventListener('click', touches.ArrowLeft);
   $('suiv').addEventListener('click', touches.ArrowRight);
@@ -790,6 +837,7 @@ export function initialiser(retour: () => void) {
   $('legende').replaceChildren(...legende());
   barre.addEventListener('input', () => { oublierRepetee(); arretee = -1; video.currentTime = Number(barre.value); });
   const majSon = () => $('muet').classList.toggle('coupe', video.muted || video.volume === 0);
+  new ResizeObserver(() => cadre.style.setProperty('--hauteur-bas', `${$('bas').offsetHeight}px`)).observe($('bas'));
   volume.addEventListener('input', () => { video.muted = false; video.volume = Number(volume.value); });
   $('muet').addEventListener('click', () => { video.muted = !video.muted; });
   video.addEventListener('volumechange', majSon);
@@ -817,6 +865,7 @@ export function initialiser(retour: () => void) {
   });
   video.addEventListener('timeupdate', () => { majBarre(); surveillerRepetition(); surveillerFin(); dessiner(); });
   video.addEventListener('seeked', () => dessiner());
+  video.addEventListener('ended', terminer);
   video.addEventListener('error', () => {
     if (video.getAttribute('src')) dire('Cette vidéo ne se lit pas : codec ou conteneur non pris en charge.');
   });

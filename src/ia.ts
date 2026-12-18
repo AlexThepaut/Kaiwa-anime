@@ -1,5 +1,6 @@
 /* Explication IA de toutes les répliques d'un épisode : confirmation avec le budget, puis tâche en arrière-plan. */
 import { invoke } from '@tauri-apps/api/core';
+import { croix } from './composants';
 import { $, el, lire, nomDe } from './outils';
 import { preparer } from './taches';
 import type { Candidat } from './types';
@@ -27,12 +28,8 @@ const TIERS: [string, string, string][] = [
 /** Ouvre la fenêtre de confirmation. `sousTitres` : ceux choisis dans le lecteur, sinon les mieux placés. */
 export async function proposerExplications(video: string, sousTitres: string | null) {
   const dialogue = $<HTMLDialogElement>('dialogue-ia');
-  const croix = el('button', '×');
-  croix.type = 'button';
-  croix.title = 'Fermer (Échap)';
-  croix.addEventListener('click', () => dialogue.close());
   const tete = el('div', '', 'tete');
-  tete.append(el('h2', 'Expliquer tout l’épisode avec l’IA'), croix);
+  tete.append(el('h2', 'Expliquer tout l’épisode avec l’IA'), croix(() => dialogue.close()));
   dialogue.replaceChildren(tete, el('p', 'Lecture des sous-titres…', 'note'));
   dialogue.showModal();
 

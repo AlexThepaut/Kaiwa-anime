@@ -9,6 +9,12 @@ export function el<K extends keyof HTMLElementTagNameMap>(balise: K, texte = '',
 
 export const nomDe = (chemin: string) => chemin.split(/[\\/]/).pop() ?? chemin;
 
+/** Titre tiré du nom de fichier, sans les mentions entre crochets. Il sert de repère dans le cache de l'IA et sur les cartes : ne pas changer la règle. */
+export const titreFichier = (chemin: string) => {
+  const nom = nomDe(chemin);
+  return nom.replace(/\.[^.]+$/, '').replace(/[\[({][^\])}]*[\])}]/g, '').trim() || nom;
+};
+
 /** Lecture / écriture tolérante dans le stockage local. */
 export function lire<T>(cle: string, defaut: T): T {
   try {

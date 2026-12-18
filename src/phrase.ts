@@ -49,6 +49,17 @@ function fiche(bloc: Bloc) {
   return li;
 }
 
+/** Un mot de la phrase : sa lecture, le mot souligné de sa couleur, son sens en deux mots. */
+function tuile(b: Bloc) {
+  const t = el('button', '', `bout ${famille(b)}`);
+  t.type = 'button';
+  const lecture = japonais('span', b.lecture && b.lecture !== b.texte ? b.lecture : '', 'kana');
+  // Le premier sens suffit ici, sans ses précisions ; le détail vient au survol.
+  const court = b.sens?.texte.replace(/\s*\([^)]*\)/g, '').split(/[,;]/)[0].trim() ?? '';
+  t.append(lecture, japonais('span', b.texte, 'jp'), el('small', estOutil(b) ? b.nature : court));
+  return t;
+}
+
 /** Positions de chaque bloc dans la phrase (null s'il n'y est pas tel quel). */
 function situer(texte: string, blocs: Bloc[]) {
   let reste = 0;
@@ -109,9 +120,15 @@ function relier(texte: string, blocs: Bloc[], detail: HTMLElement) {
     for (const i of indices) lies[i].push(element);
     element.addEventListener('mouseenter', () => { eclairer(indices, true); montrer(principal); });
     element.addEventListener('mouseleave', () => { eclairer(indices, false); montrer(choisi); });
+    element.addEventListener('focus', () => montrer(principal));
     element.addEventListener('click', () => { choisi = choisi === principal ? null : principal; montrer(choisi ?? principal); });
     return principal;
   };
+
+  /** Ponctuation entre deux mots ; un retour à la ligne en commence une nouvelle. */
+  const entre = (t: string) => t.split('\n').flatMap((morceau, i) => [
+    ...(i ? [el('span', '', 'a-la-ligne')] : []), ...(morceau.trim() ? [japonais('span', morceau.trim(), 'entre')] : []),
+  ]);
 
   montrer(null);
   return {
@@ -121,12 +138,12 @@ function relier(texte: string, blocs: Bloc[], detail: HTMLElement) {
       let reste = 0;
       places.forEach((place, i) => {
         if (!place) return;
-        const span = el('span', blocs[i].texte, `bout ${famille(blocs[i])}`);
+        const span = tuile(blocs[i]);
         brancher(span, [i]);
-        morceaux.push(texte.slice(reste, place.debut), span);
+        morceaux.push(...entre(texte.slice(reste, place.debut)), span);
         reste = place.fin;
       });
-      morceaux.push(texte.slice(reste));
+      morceaux.push(...entre(texte.slice(reste)));
       zone.replaceChildren(...morceaux);
     },
     /** La traduction, d'après les correspondances données par l'IA. */
@@ -193,7 +210,7 @@ let demande = 0;
 export async function afficherPhrase(panneau: HTMLElement, contexte: Contexte) {
   const texte = contexte.phrase;
   const numero = ++demande;
-  const original = japonais('p', texte, 'original');
+  const original = el('div', '', 'original');
   // L'ancienne analyse reste affichée jusqu'à ce que la nouvelle soit prête : pas de clignotement.
   try {
     const r = await invoke<Analyse>('analyser_phrase', { texte });
@@ -208,7 +225,7 @@ export async function afficherPhrase(panneau: HTMLElement, contexte: Contexte) {
     const presentes = new Map(r.blocs.map((b) => [famille(b), FAMILLES[b.nature]?.[1] ?? 'autre']));
     legende.append(...[...presentes].map(([classe, nom]) => el('span', nom, classe)));
 
-    panneau.replaceChildren(original, traduction, legende, detail, ...lecons(r.lecons));
+    panneau.replaceChildren(...(contexte.repere ? [el('p', contexte.repere, 'repere')] : []), original, traduction, legende, detail, ...lecons(r.lecons));
     panneau.scrollTop = 0;
     if (r.tournures.length) {
       panneau.append(section('Tournures repérées', liste('cartes tournures', r.tournures.map((t) => {
@@ -220,6 +237,6 @@ export async function afficherPhrase(panneau: HTMLElement, contexte: Contexte) {
     panneau.append(explication, el('p', 'Analyse automatique par règles : elle peut se tromper.', 'note'));
     void proposer({ traduction, details: explication, colorier: liens.francaise }, contexte);
   } catch (e) {
-    if (numero === demande) panneau.replaceChildren(original, el('p', String(e), 'note'));
+    if (numero === demande) panneau.replaceChildren(japonais('p', texte, 'jp'), el('p', String(e), 'note'));
   }
 }

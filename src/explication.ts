@@ -150,5 +150,10 @@ export async function proposer(zones: Zones, contexte: Contexte) {
   const connue = await invoke<Explication | null>('expliquer', { ...contexte, cacheSeul: true });
   if (connue) return resultat(zones, contexte, connue);
   zones.details.replaceChildren();
-  zones.traduction.replaceChildren(bouton('Traduire et expliquer avec l’IA', () => void demander(zones, contexte), 'principal'));
+  const traduire = bouton('Traduire et expliquer avec l’IA', () => void demander(zones, contexte), 'traduire');
+  const kanji = el('span', '訳');
+  kanji.lang = 'ja';
+  kanji.setAttribute('aria-hidden', 'true');
+  traduire.prepend(kanji);
+  zones.traduction.replaceChildren(traduire);
 }

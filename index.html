@@ -8,11 +8,17 @@
 <body>
   <section id="accueil">
     <header>
-      <h1><img src="/assets/logo.svg" alt="" width="44" height="44">Kaiwa Anime</h1>
+      <h1><span class="tampon" lang="ja" aria-hidden="true">映</span>Kaiwa Anime</h1>
+      <nav id="vues" class="pilules" aria-label="Vidéothèque">
+        <button type="button" data-vue="etageres" aria-pressed="true">Étagères</button>
+        <button type="button" data-vue="recents" aria-pressed="false">Récents</button>
+        <button type="button" data-vue="finir" aria-pressed="false">À finir</button>
+      </nav>
       <div class="actions">
-        <button id="ajouter-dossier" class="principal" type="button">Ajouter un dossier</button>
+        <input id="recherche" class="chercher" type="search" placeholder="Chercher une série" aria-label="Chercher une série">
         <button id="ouvrir-video" type="button">Ouvrir une vidéo</button>
-        <button id="parametres-accueil" type="button">Paramètres</button>
+        <button id="ajouter-dossier" class="principal" type="button">＋ Ajouter un dossier</button>
+        <button id="parametres-accueil" class="icone" type="button" title="Paramètres" aria-label="Paramètres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.4"/><circle cx="8.5" cy="17" r="2.4"/></svg></button>
       </div>
     </header>
     <p id="message-accueil" role="status"></p>
@@ -24,8 +30,10 @@
       <video id="video" preload="metadata"></video>
 
       <div id="haut" class="voile">
-        <button id="retour" class="icone" type="button" title="Retour aux épisodes" aria-label="Retour aux épisodes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button id="retour" class="icone" type="button" title="Retour aux épisodes (Échap)" aria-label="Retour aux épisodes"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
         <span id="titre"></span>
+        <span id="episode"></span>
+        <span class="ressort"></span>
       </div>
 
       <p id="message" role="status"></p>
@@ -33,7 +41,7 @@
       <div id="sous-titre" lang="ja"></div>
 
       <div id="bas" class="voile">
-        <input id="barre" type="range" min="0" max="0" step="0.1" value="0" aria-label="Position">
+        <div class="piste"><input id="barre" type="range" min="0" max="0" step="0.1" value="0" aria-label="Position"><span id="bulle-temps" aria-hidden="true"></span></div>
         <div class="rangee">
           <div class="groupe">
             <button id="prec" class="icone" type="button" title="Réplique précédente (←)" aria-label="Réplique précédente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5v14M19 5l-10 7 10 7z"/></svg></button>
@@ -56,7 +64,7 @@
           <div class="groupe">
             <button id="btn-phrase" class="icone" type="button" title="Analyser la phrase (G)" aria-label="Analyser la phrase" aria-pressed="false"><span class="kanji" aria-hidden="true">文</span></button>
             <button id="btn-repliques" class="icone" type="button" title="Répliques (T)" aria-label="Répliques" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg></button>
-            <button id="btn-reglages" class="icone" type="button" title="Réglages" aria-label="Réglages" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.4"/><circle cx="8.5" cy="17" r="2.4"/></svg></button>
+            <button id="btn-reglages" class="icone" type="button" title="Réglages de l’épisode" aria-label="Réglages" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.4"/><circle cx="8.5" cy="17" r="2.4"/></svg></button>
             <button id="plein" class="icone" type="button" title="Plein écran (F)" aria-label="Plein écran"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button>
           </div>
         </div>
@@ -68,6 +76,7 @@
     <div id="poignee" role="separator" tabindex="0" aria-label="Redimensionner le panneau" title="Glisser pour redimensionner, double-clic pour revenir" hidden></div>
 
     <aside id="panneau" hidden>
+      <div id="rappel"></div>
       <header>
         <div role="tablist">
           <button id="onglet-phrase" type="button" role="tab">Analyse</button>
@@ -121,9 +130,10 @@
     </aside>
   </section>
   <div id="taches" role="status" hidden></div>
-  <dialog id="parametres" aria-label="Paramètres"></dialog>
+  <dialog id="sortie" class="sortie" aria-labelledby="titre-sortie"></dialog>
+  <dialog id="parametres" class="a-volets" aria-label="Paramètres"></dialog>
   <dialog id="dialogue-ia" aria-label="Expliquer tout l’épisode avec l’IA"></dialog>
-  <dialog id="bilan" aria-label="Vocabulaire de l’épisode"></dialog>
+  <dialog id="bilan" class="bilan" aria-label="Vocabulaire de l’épisode"></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

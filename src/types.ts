@@ -22,12 +22,17 @@ export interface Serie { nom: string; saisons: { nom: string; episodes: Episode[
 export interface EtatKaiwa { configure: boolean; email: string | null }
 export interface Segment { fr: string; ja: string }
 export interface Explication { traduction: string; alignement?: Segment[]; points?: { japonais: string; explication: string }[]; nuance?: string }
-export interface Contexte { serie: string; avant: string[]; phrase: string; apres: string[] }
+/** `repere` : où l'on est dans l'épisode, pour l'affichage seulement. */
+export interface Contexte { repere?: string; serie: string; avant: string[]; phrase: string; apres: string[] }
 export interface Resume { le: number; cartes: number; connues: number; kanji: number }
+export interface MotBilan {
+  base: string; lecture: string; sens: { texte: string; anglais: boolean } | null; etat: Savoir; fois: number;
+  formes: string[]; phrase: string; temps: number;
+}
 export interface Bilan {
-  total: number; connus: number; encours: number; vus: number; inconnus: number;
-  mots: { base: string; lecture: string; sens: { texte: string; anglais: boolean } | null; etat: Savoir; fois: number }[];
+  total: number; connus: number; encours: number; vus: number; inconnus: number; differents: number; nouveaux: number;
+  mots: MotBilan[];
 }
 export interface Issue { statut: 'creee' | 'phrase_ajoutee' | 'deja_presente' | 'en_attente'; jp: string; erreur: string | null }
 export interface Attente { nombre: number; erreur: string | null }
-export interface Part { connus: number; familiers: number }
+export interface Part { connus: number; familiers: number; nouveaux: number }
