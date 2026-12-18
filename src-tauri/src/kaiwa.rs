@@ -291,12 +291,23 @@ impl Kaiwa {
             .into_iter()
             .map(|v| serde_json::from_value::<Carte>(v).map_err(|e| format!("Carte illisible : {e}")))
             .collect::<Result<_, _>>()?;
-        let mut perso: HashMap<String, Value> = self
-            .lignes("user_docs?select=id,data&collection=eq.learn&id=in.(state,seance)&order=id")?
+        // Kaiwa sépare ses parcours (Genki, Graine…) : on lit celui que la personne suit en ce moment, comme l'app.
+        let parcours = self
+            .lignes("rpc/mes_parcours?select=id&actif=is.true")?
             .into_iter()
-            .filter_map(|v| Some((v["id"].as_str()?.to_string(), v["data"].clone())))
+            .find_map(|v| v["id"].as_str().map(str::to_string))
+            .ok_or("Aucun parcours de Kaiwa n'est ouvert à ce compte.")?;
+        if !parcours.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+            return Err("Parcours de Kaiwa illisible.".into());
+        }
+        // Progression rangée par parcours : « state » pour Genki, « state@graine » pour Graine.
+        let suffixe = if parcours == "genki" { String::new() } else { format!("@{parcours}") };
+        let mut perso: HashMap<String, Value> = self
+            .lignes(&format!("user_docs?select=id,data&collection=eq.learn&id=in.(state{suffixe},seance{suffixe})&order=id"))?
+            .into_iter()
+            .filter_map(|v| Some((v["id"].as_str()?.strip_suffix(suffixe.as_str())?.to_string(), v["data"].clone())))
             .collect();
-        let contenu = |c: &str| self.lignes(&format!("content_docs?select=id,data&collection=eq.{c}&order=id"));
+        let contenu = |c: &str| self.lignes(&format!("content_docs?select=id,data&parcours_id=eq.{parcours}&collection=eq.{c}&order=id"));
         let instantane = Instantane {
             le: maintenant(),
             cartes,
@@ -541,7 +552,8 @@ pub(crate) mod tests {
         let (url, recu) = serveur(vec![
             (200, r#"{"access_token":"a1","refresh_token":"r1","expires_in":3600,"user":{"email":"a@b.fr"}}"#),
             (200, r#"[{"jp":"食べる","reading":"たべる","box":4}]"#),
-            (200, r#"[{"id":"state","data":{"units":{"U1":{"s":1}}}}]"#),
+            (200, r#"[{"id":"graine"}]"#),
+            (200, r#"[{"id":"state@graine","data":{"units":{"U1":{"s":1}}}}]"#),
             (200, r#"[{"id":"U1","data":{"words":[]}}]"#),
             (200, r#"[{"id":"mots","data":{"items":[]}}]"#),
             (200, "[]"),
@@ -551,10 +563,12 @@ pub(crate) mod tests {
         recu.recv().unwrap();
         let i = k.synchroniser().unwrap();
         assert_eq!((i.cartes[0].r#box, i.programme.len()), (4, 1));
-        for _ in 0..5 {
-            let r = recu.recv().unwrap();
-            assert!(r.starts_with("GET /rest/v1/"), "{r}");
-        }
+        assert_eq!(i.etat["units"]["U1"]["s"], 1, "la progression du parcours suivi");
+        let requetes: Vec<String> = (0..6).map(|_| recu.recv().unwrap()).collect();
+        assert!(requetes.iter().all(|r| r.starts_with("GET /rest/v1/")), "{requetes:?}");
+        assert!(requetes[1].starts_with("GET /rest/v1/rpc/mes_parcours?"), "{}", requetes[1]);
+        assert!(requetes[2].contains("id=in.(state@graine,seance@graine)"), "{}", requetes[2]);
+        assert!(requetes[3..].iter().all(|r| r.contains("parcours_id=eq.graine&")), "le contenu d'un seul parcours");
         assert_eq!(k.instantane().unwrap().cartes.len(), 1);
         // Se déconnecter efface la copie locale.
         k.deconnecter();
